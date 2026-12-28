@@ -11,7 +11,6 @@
 ![Celery](https://img.shields.io/badge/Celery-5.5-37814A?logo=celery&logoColor=white)
 ![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
 
-> **Naming note:** The repository is named `My0neZ`, the mobile app is branded **MyOneZ**, and the Django API/web templates display **MyoneZ**. A few internal identifiers (e.g., JWT cookie names `pocketcrm_access` / `pocketcrm_refresh`, default sender `noreply@pocketcrm.local`, and Celery app name `pocket_crm`) retain legacy naming.
 
 ---
 

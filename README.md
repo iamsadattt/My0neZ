@@ -14,7 +14,7 @@ You need Python 3.13 or newer, Git, and Docker Desktop. Redis is not required fo
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/0Junaid0/MyoneZ.git
+git clone https://github.com/iamsadattt/My0neZ.git
 cd MyoneZ
 ```
 

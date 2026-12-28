@@ -11,6 +11,9 @@
 ![Celery](https://img.shields.io/badge/Celery-5.5-37814A?logo=celery&logoColor=white)
 ![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
 
+## Download
+
+[Download Latest APK (v1.0.0)](https://github.com/iamsadattt/My0neZ/releases/download/v1.0.0/MyoneZ.apk)
 
 ---
 

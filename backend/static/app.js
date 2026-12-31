@@ -102,7 +102,7 @@
   const CHANNEL_META = {
     whatsapp: { label: "WhatsApp", sub: "Opens your WhatsApp", bg: "#DCFCE7", fg: "#15803D", icon: I.whatsapp, max: 4096 },
     telegram: { label: "Telegram", sub: "Opens Telegram with your message ready", bg: "#DBEAFE", fg: "#1D4ED8", icon: I.send, max: 4096 },
-    sms: { label: "SMS", sub: "Opens your SMS app", bg: "#E2E8F0", fg: "#475569", icon: I.chatSquare, max: 160 },
+    sms: { label: "SMS", sub: "Opens your phone's SMS app", bg: "#E2E8F0", fg: "#475569", icon: I.chatSquare, max: 160 },
     email: { label: "Gmail", sub: "Opens your mail app with the message ready", bg: "#FEE2E2", fg: "#B91C1C", icon: I.mail, max: 10000 },
     messenger: { label: "Messenger", sub: "Copies the message, then opens the chat", bg: "#E0E7FF", fg: "#4338CA", icon: I.chatBubble, max: 10000 },
   };
@@ -814,6 +814,9 @@
 
   let autoSaveTimer = null;
   let toastSeq = 0;
+  let lastRenderedView = null;
+  let lastRenderedAuthMode = null;
+  let modalCloseTimer = null;
 
   function clearAutoSave() {
     if (autoSaveTimer) {
@@ -833,10 +836,8 @@
     el.textContent = message;
     host.appendChild(el);
     setTimeout(() => {
-      el.style.opacity = "0";
-      el.style.transform = "translateY(8px)";
-      el.style.transition = "opacity 0.18s, transform 0.18s";
-      setTimeout(() => el.remove(), 200);
+      el.classList.add("toast-out");
+      setTimeout(() => el.remove(), 220);
     }, 3200);
   }
 
@@ -1058,7 +1059,7 @@
     return `<div class="health-ring" style="width:${size}px;height:${size}px" role="progressbar" aria-valuenow="${safe}" aria-valuemin="0" aria-valuemax="100" aria-label="Relationship health ${safe} percent">
       <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
         <circle cx="${size / 2}" cy="${size / 2}" r="${r}" stroke="#E2E8F0" stroke-width="${strokeWidth}" fill="none"></circle>
-        <circle cx="${size / 2}" cy="${size / 2}" r="${r}" stroke="${healthColor(safe)}" stroke-width="${strokeWidth}" fill="none" stroke-linecap="round" stroke-dasharray="${circ} ${circ}" stroke-dashoffset="${offset}"></circle>
+        ${safe > 0 ? `<circle class="ring-progress" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke="${healthColor(safe)}" stroke-width="${strokeWidth}" fill="none" stroke-linecap="round" stroke-dasharray="${circ} ${circ}" stroke-dashoffset="${offset}" style="--ring-circ:${circ};--ring-offset:${offset}"></circle>` : ""}
       </svg>
       <span class="health-ring-label" style="font-size:${fs}px">${esc(label)}</span>
     </div>`;
@@ -1072,7 +1073,7 @@
     return `<div class="health-ring" style="width:68px;height:68px" role="progressbar" aria-valuenow="${safe}" aria-valuemin="0" aria-valuemax="100" aria-label="Network health ${safe} percent">
       <svg width="68" height="68" viewBox="0 0 68 68">
         <circle cx="34" cy="34" r="${r}" stroke="#1E3A66" stroke-width="7" fill="none"></circle>
-        <circle cx="34" cy="34" r="${r}" stroke="#60A5FA" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="${circ} ${circ}" stroke-dashoffset="${offset}"></circle>
+        ${safe > 0 ? `<circle class="ring-progress" cx="34" cy="34" r="${r}" stroke="#60A5FA" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="${circ} ${circ}" stroke-dashoffset="${offset}" style="--ring-circ:${circ};--ring-offset:${offset}"></circle>` : ""}
       </svg>
       <span class="health-ring-label hero-ring-label">
         <span class="ring-val${safe === 100 ? " small" : ""}">${safe}%</span>
@@ -1183,6 +1184,7 @@
      7. Auth Screen (Login / Signup / Forgot Password / Verify OTP)
      ----------------------------------------------------------------------- */
   function showAuthScreen() {
+    lastRenderedAuthMode = null;
     document.getElementById("boot-splash")?.classList.add("hidden");
     document.getElementById("app-shell")?.classList.add("hidden");
     document.getElementById("auth-screen")?.classList.remove("hidden");
@@ -1190,6 +1192,7 @@
   }
 
   function showAppShell() {
+    lastRenderedView = null;
     document.getElementById("boot-splash")?.classList.add("hidden");
     document.getElementById("auth-screen")?.classList.add("hidden");
     document.getElementById("app-shell")?.classList.remove("hidden");
@@ -1198,7 +1201,15 @@
 
   function renderAuthCard(errorMsg = "", infoMsg = "") {
     const card = document.getElementById("auth-card");
+    const screen = document.getElementById("auth-screen");
+    if (screen) screen.classList.toggle("auth-subpage", state.authMode !== "login");
     if (!card) return;
+    if (lastRenderedAuthMode !== state.authMode) {
+      lastRenderedAuthMode = state.authMode;
+      card.classList.remove("auth-enter");
+      void card.offsetWidth;
+      card.classList.add("auth-enter");
+    }
     const mobileLogo = `<div class="auth-mobile-logo brand brand-on-light">${logoSVG(36, "mob")}<span class="brand-wordmark">MyOne<span class="brand-z-light">Z</span></span></div>`;
     const errBox = errorMsg ? `<div class="banner banner-error" role="alert">${I.warning}<span>${esc(errorMsg)}</span></div>` : "";
     const infoBox = infoMsg ? `<div class="banner banner-success" role="status">${I.checkSm}<span>${esc(infoMsg)}</span></div>` : "";
@@ -1360,11 +1371,10 @@
       return;
     }
 
-    // Default: Log in
+    // Default: Log in (matches mobile Login.tsx exactly)
     card.innerHTML = `${mobileLogo}
       <div>
         <h2 class="auth-title">Log in</h2>
-        <p class="auth-subtitle">Your relationships are private and always yours.</p>
       </div>
       ${errBox}${infoBox}
       <form id="login-form" class="auth-form" novalidate>
@@ -1413,6 +1423,8 @@
   function renderCurrentView() {
     const root = document.getElementById("view-root");
     if (!root || !state.user) return;
+    const viewKey = `${state.view}:${state.routeParams.id || state.routeParams.contactId || ""}`;
+    const viewChanged = viewKey !== lastRenderedView;
     switch (state.view) {
       case "home": root.innerHTML = renderHomeView(); break;
       case "contacts": root.innerHTML = renderContactsView(); break;
@@ -1426,6 +1438,12 @@
       case "settings": root.innerHTML = renderSettingsView(); break;
       case "emailSettings": root.innerHTML = renderEmailSettingsView(); break;
       default: root.innerHTML = renderHomeView(); break;
+    }
+    if (viewChanged) {
+      lastRenderedView = viewKey;
+      root.classList.remove("view-enter");
+      void root.offsetWidth;
+      root.classList.add("view-enter");
     }
     syncNavChrome();
   }
@@ -1544,7 +1562,7 @@
         <h1 class="page-title">Contacts</h1>
         <p class="page-subtitle">${state.contacts.length} ${state.contacts.length === 1 ? "person" : "people"}</p>
       </div>
-      <button class="btn btn-primary btn-sm" type="button" data-action="add-contact">${I.plus}<span>Add contact</span></button>
+      <button class="btn btn-primary btn-sm contacts-add-btn" type="button" data-action="add-contact" aria-label="Add contact">${I.plus}<span class="contacts-add-label">Add contact</span></button>
     </header>`;
 
     if (state.loadingData) return header + skeletonHTML(5);
@@ -1591,7 +1609,7 @@
                 <span class="row-sub">${esc(rel)} · ${days} days ago</span>
               </span>
               <span class="row-trailing">
-                <button class="btn btn-secondary btn-xs" type="button" data-action="open-contact" data-id="${esc(c.id)}">Profile</button>
+                <button class="btn btn-secondary btn-xs row-profile-btn" type="button" data-action="open-contact" data-id="${esc(c.id)}">Profile</button>
                 ${healthRingHTML(h, 40, 4)}
               </span>
             </div>`;
@@ -1654,7 +1672,7 @@
     const c = d?.contact?.id === state.routeParams.id ? d.contact : contactById(state.routeParams.id);
     const bar = `<header class="page-header-bar">
       <button class="header-back" type="button" data-view="contacts">${I.back}<span>Contacts</span></button>
-      <h1>${esc(c ? "" : "Contact")}</h1>
+      <h1></h1>
       ${c ? `<button class="header-right-btn" type="button" data-action="edit-contact" data-id="${esc(c.id)}">Edit</button>` : `<span></span>`}
     </header>`;
 
@@ -1817,7 +1835,7 @@
         <h1 class="page-title">Drafts</h1>
         <p class="page-subtitle">Nothing is sent until you approve it.</p>
       </div>
-      <button class="btn btn-primary btn-sm" type="button" data-action="quick-draft">${I.plus}<span>New message</span></button>
+      <button class="btn btn-primary btn-sm contacts-add-btn" type="button" data-action="quick-draft" aria-label="New message">${I.plus}<span class="contacts-add-label">New message</span></button>
     </header>`;
 
     if (state.loadingData) return header + skeletonHTML(4);
@@ -2054,8 +2072,8 @@
   function renderReviewDraftView() {
     const m = state.activeDraft;
     const title = state.routeParams.mode === "new" ? "New message" : "Review draft";
-    const bar = `<header class="page-header-bar">
-      <button class="header-back" type="button" data-action="leave-review">${I.back}<span>Back</span></button>
+    const bar = `<header class="page-header-bar page-header-solid">
+      <button class="header-back header-back-dark" type="button" data-action="leave-review" aria-label="Back">${I.back}<span class="header-back-label">Back</span></button>
       <h1>${esc(title)}</h1>
       ${m ? `<button class="icon-btn" type="button" data-action="draft-menu" aria-label="More options">${I.moreVert}</button>` : `<span></span>`}
     </header>`;
@@ -2197,8 +2215,8 @@
   function renderWriteOwnView() {
     const c = state.writeOwnContact;
     const first = firstNameOf(c?.name || "");
-    const bar = `<header class="page-header-bar">
-      <button class="header-back" type="button" data-view="contacts">${I.back}<span>Back</span></button>
+    const bar = `<header class="page-header-bar page-header-solid">
+      <button class="header-back header-back-dark" type="button" data-view="contacts" aria-label="Back">${I.back}<span class="header-back-label">Back</span></button>
       <h1>${esc(first ? `Write to ${first}` : "Write message")}</h1>
       <span></span>
     </header>`;
@@ -2479,7 +2497,7 @@
         <div class="card card-overdue">${overdue.map((a, i) => renderScheduleRow(
           a,
           avatarHTML(a.contactName, a.photo, "sm"),
-          `<span class="badge badge-red">since ${esc(isSameDay(a.date, today) && a.time ? a.time : shortDate(a.date))}</span>`,
+          `<span class="schedule-since-overdue">since ${esc(isSameDay(a.date, today) && a.time ? a.time : shortDate(a.date))}</span>`,
           i,
         )).join("")}</div>` : ""}
 
@@ -2507,8 +2525,8 @@
   /* ---- 8I. Notifications View ---- */
   function renderNotificationsView() {
     const unread = unreadNotifCount();
-    const bar = `<header class="page-header-bar">
-      <button class="header-back" type="button" data-view="home">${I.back}<span>Home</span></button>
+    const bar = `<header class="page-header-bar page-header-solid">
+      <button class="header-back header-back-dark" type="button" data-view="home" aria-label="Home">${I.back}<span class="header-back-label">Home</span></button>
       <h1>Notifications</h1>
       <button class="header-right-btn" type="button" data-action="mark-all-read" ${unread === 0 ? "disabled" : ""}>Mark all read</button>
     </header>`;
@@ -2563,18 +2581,17 @@
       </div>
     </header>
 
-    <div class="card settings-profile">
-      <label class="avatar-upload-btn" title="Change profile photo">
+    <div class="card settings-profile interactive-card" role="button" tabindex="0" data-action="edit-profile" aria-label="Edit profile">
+      <label class="avatar-upload-btn" title="Change profile photo" onclick="event.stopPropagation()">
         ${avatarHTML(state.user.name, state.user.photo, "lg")}
         <span class="avatar-upload-badge">${I.camera}</span>
         <input type="file" accept="image/jpeg,image/png,image/webp" data-upload-user-photo>
       </label>
       <div class="flex-1" style="min-width:0">
         <div style="font-size:18px;font-weight:800">${esc(state.user.name)}</div>
-        <div class="muted" style="font-size:13.5px">${esc(state.user.email)}</div>
-        <div class="faint" style="font-size:12px;margin-top:2px">Timezone: ${esc(state.user.timezone || "UTC")}</div>
+        <div class="muted" style="font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(state.user.email)}</div>
       </div>
-      <button class="btn btn-secondary btn-xs" type="button" data-action="edit-profile">Edit</button>
+      <span class="faint">${I.chevronRight}</span>
     </div>
 
     <p class="section-label">How messages are sent</p>
@@ -2588,7 +2605,7 @@
               <span class="settings-title">${meta.label}</span>
               <span class="settings-sub">${meta.sub}</span>
             </span>
-            ${s.defaultChannel === ch ? `<span class="badge badge-blue">Default</span>` : ""}
+            ${s.defaultChannel === ch ? `<span class="settings-default-text">Default</span>` : ""}
             <span class="faint">${I.chevronRight}</span>
           </button>`;
       }).join("")}
@@ -2657,8 +2674,8 @@
 
   function renderEmailSettingsView() {
     const acc = state.emailAccount || { from_email: state.user?.email || "", host: "", port: 587, username: "", security: "tls", password_set: false };
-    return `<header class="page-header-bar">
-      <button class="header-back" type="button" data-view="settings">${I.back}<span>Settings</span></button>
+    return `<header class="page-header-bar page-header-solid">
+      <button class="header-back header-back-dark" type="button" data-view="settings" aria-label="Settings">${I.back}<span class="header-back-label">Settings</span></button>
       <h1>Email</h1>
       <span></span>
     </header>
@@ -2713,8 +2730,14 @@
     const root = document.getElementById("modal-root");
     const panel = document.getElementById("modal-panel");
     if (!root || !panel) return;
-    panel.className = `modal-panel ${size ? `modal-${size}` : ""}`;
-    panel.innerHTML = html;
+    if (modalCloseTimer) {
+      clearTimeout(modalCloseTimer);
+      modalCloseTimer = null;
+    }
+    const wasOpen = !root.classList.contains("hidden") && !root.classList.contains("closing");
+    root.classList.remove("closing");
+    panel.className = `modal-panel ${size ? `modal-${size}` : ""}${wasOpen ? " modal-swap" : ""}`;
+    panel.innerHTML = `<div class="sheet-handle" aria-hidden="true"></div>${html}`;
     root.classList.remove("hidden");
     state.modalOnClose = onClose;
     state.modalBeforeClose = onBeforeClose;
@@ -2730,12 +2753,26 @@
       const allow = state.modalBeforeClose();
       if (allow === false) return;
     }
-    root.classList.add("hidden");
-    document.body.style.overflow = "";
     const cb = state.modalOnClose;
     state.modalOnClose = null;
     state.modalBeforeClose = null;
-    if (triggerCallback && cb) cb();
+    if (modalCloseTimer) clearTimeout(modalCloseTimer);
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      root.classList.add("hidden");
+      root.classList.remove("closing");
+      document.body.style.overflow = "";
+      if (triggerCallback && cb) cb();
+      return;
+    }
+    root.classList.add("closing");
+    modalCloseTimer = setTimeout(() => {
+      modalCloseTimer = null;
+      root.classList.add("hidden");
+      root.classList.remove("closing");
+      document.body.style.overflow = "";
+      if (triggerCallback && cb) cb();
+    }, 190);
   }
 
   function modalHeader(title, subtitle = "") {

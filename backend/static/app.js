@@ -9,6 +9,7 @@
   const API = "/api/v1";
   const SETTINGS_KEY = "myonez.web.settings.v1";
   const WRITE_OWN_PREFIX = "myonez.web.writeown.";
+  const DRAFT_EDIT_PREFIX = "myonez.web.draftedit.";
   const DEFAULT_SETTINGS = {
     defaultChannel: "whatsapp",
     defaultTone: "warm",
@@ -17,6 +18,7 @@
     notifyDaily: true,
     dailyTime: "08:00",
   };
+  const ALL_CHANNELS = ["whatsapp", "sms", "telegram", "email", "messenger"];
 
   /* -----------------------------------------------------------------------
      1. SVG Icons (2px stroke line icons matching BottomTabBar / Lucide / Ionicons)
@@ -105,20 +107,21 @@
     messenger: { label: "Messenger", sub: "Copies the message, then opens the chat", bg: "#E0E7FF", fg: "#4338CA", icon: I.chatBubble, max: 10000 },
   };
   const RELATIONSHIP_LABEL = {
+    mentor: "Mentor",
     friend: "Friend",
     family: "Family",
-    colleague: "Colleague",
-    mentor: "Mentor",
-    other: "Other",
+    colleague: "Professional",
+    other: "Collaborator",
   };
   const RELATIONSHIP_PLURAL = {
     all: "All",
     mentor: "Mentors",
     friend: "Friends",
     family: "Family",
-    colleague: "Colleagues",
-    other: "Other",
+    colleague: "Professional",
+    other: "Collaborators",
   };
+  const RELATIONSHIP_ORDER = ["mentor", "friend", "family", "colleague", "other"];
   const PURPOSE_LABEL = {
     check_in: "Check-in",
     reconnect: "Reconnect",
@@ -143,12 +146,36 @@
     check_in: "Check-in",
     custom: "Check-in",
   };
-  const TONE_OPTIONS = [
-    { value: "warm", label: "Warm" },
+  const DRAFT_TONE_OPTIONS = [
     { value: "friendly", label: "Friendly" },
+    { value: "warm", label: "Warm" },
     { value: "casual", label: "Casual" },
     { value: "professional", label: "Professional" },
   ];
+  const DEFAULT_TONE_OPTIONS = [
+    { value: "warm", label: "Warm" },
+    { value: "casual", label: "Casual" },
+    { value: "formal", label: "Formal" },
+    { value: "advisory", label: "Advisory" },
+  ];
+  const TONE_TO_API = {
+    friendly: "friendly",
+    professional: "professional",
+    warm: "warm",
+    casual: "casual",
+    formal: "professional",
+    advisory: "custom",
+  };
+  const TONE_FROM_API = {
+    warm: "warm",
+    friendly: "friendly",
+    casual: "casual",
+    professional: "professional",
+    custom: "advisory",
+  };
+  const toneToApi = (t) => TONE_TO_API[t] || "warm";
+  const toneFromApi = (t) => TONE_FROM_API[t] || "warm";
+  const ADVISORY_NOTE = "Use a gentle, advisory tone.";
   const LENGTH_OPTIONS = [
     { value: "short", label: "Short" },
     { value: "medium", label: "Medium" },
@@ -171,22 +198,35 @@
     occasion: { label: "Special occasion", bg: "#FCE7F3", color: "#9D174D", icon: I.gift },
     custom: { label: "Talk", bg: "#F1F5F9", color: "#475569", icon: I.note },
   };
-  const COMMON_TIMEZONES = [
-    "UTC",
-    "Asia/Dhaka",
-    "Asia/Kolkata",
-    "Asia/Dubai",
-    "Asia/Singapore",
-    "Asia/Tokyo",
-    "Europe/London",
-    "Europe/Paris",
-    "Europe/Berlin",
-    "America/New_York",
-    "America/Chicago",
-    "America/Denver",
-    "America/Los_Angeles",
-    "Australia/Sydney",
+  const TZ_OPTIONS = [
+    { id: "Asia/Dhaka", label: "Asia/Dhaka (GMT+6)" },
+    { id: "Asia/Kolkata", label: "Asia/Kolkata (GMT+5:30)" },
+    { id: "Asia/Dubai", label: "Asia/Dubai (GMT+4)" },
+    { id: "Europe/London", label: "Europe/London (GMT+0)" },
+    { id: "Europe/Berlin", label: "Europe/Berlin (GMT+1)" },
+    { id: "America/New_York", label: "America/New_York (GMT-5)" },
+    { id: "America/Los_Angeles", label: "America/Los_Angeles (GMT-8)" },
+    { id: "Australia/Sydney", label: "Australia/Sydney (GMT+10)" },
   ];
+  const COMMON_TIMEZONES = ["UTC", ...TZ_OPTIONS.map((t) => t.id), "Asia/Singapore", "Asia/Tokyo", "Europe/Paris", "America/Chicago", "America/Denver"];
+  function timezoneDisplayLabel(iana) {
+    if (!iana) return TZ_OPTIONS[0].label;
+    const found = TZ_OPTIONS.find((t) => t.id === iana);
+    return found ? found.label : `${iana} (${zoneLabel(iana)})`;
+  }
+  function hasMissingChannel(c) {
+    const avail = contactChannels(c);
+    return ALL_CHANNELS.some((ch) => !avail.includes(ch));
+  }
+  function validateFrequency(v) {
+    if (!Number.isInteger(v.days) || v.days < 1 || v.days > 365) {
+      return "Enter a number of days between 1 and 365.";
+    }
+    if (v.mode === "randomized" && (!Number.isInteger(v.jitter) || v.jitter < 0 || v.jitter >= v.days)) {
+      return "The ± days must be smaller than the number of days.";
+    }
+    return null;
+  }
 
   const channelFromApi = (c) => {
     if (c === "phone" || c === "sms") return "sms";
@@ -293,22 +333,87 @@
     if (!iso) return "";
     return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   }
-  function zoneLabel(tz) {
+  function tzOffsetMinutes(tz, at = Date.now()) {
+    const ts = at instanceof Date ? at.getTime() : Number(at);
     try {
-      const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz || Intl.DateTimeFormat().resolvedOptions().timeZone, timeZoneName: "shortOffset" }).formatToParts(new Date());
-      return parts.find((p) => p.type === "timeZoneName")?.value || tz || "Local";
+      const dtf = new Intl.DateTimeFormat("en-US", {
+        timeZone: tz || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+        hourCycle: "h23",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+      });
+      const parts = {};
+      for (const p of dtf.formatToParts(new Date(ts))) {
+        if (p.type !== "literal") parts[p.type] = parseInt(p.value, 10);
+      }
+      if (!parts.year || !parts.month || !parts.day) return -new Date(ts).getTimezoneOffset();
+      const hour = parts.hour === 24 ? 0 : parts.hour;
+      const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, hour, parts.minute, parts.second);
+      const base = Math.floor(ts / 1000) * 1000;
+      const diff = (asUtc - base) / 60000;
+      return Number.isFinite(diff) ? diff : -new Date(ts).getTimezoneOffset();
     } catch {
-      return tz || "Local";
+      return -new Date(ts).getTimezoneOffset();
     }
   }
-  function describeWhen(iso) {
+  function wallPartsInTz(tz, at = Date.now()) {
+    const ts = at instanceof Date ? at.getTime() : typeof at === "string" ? new Date(at).getTime() : at;
+    const shifted = new Date(ts + tzOffsetMinutes(tz, ts) * 60000);
+    const p = (n) => String(n).padStart(2, "0");
+    return {
+      year: shifted.getUTCFullYear(),
+      month: shifted.getUTCMonth() + 1,
+      day: shifted.getUTCDate(),
+      dow: shifted.getUTCDay(),
+      hour: shifted.getUTCHours(),
+      minute: shifted.getUTCMinutes(),
+      ymd: `${shifted.getUTCFullYear()}-${p(shifted.getUTCMonth() + 1)}-${p(shifted.getUTCDate())}`,
+      hm: `${p(shifted.getUTCHours())}:${p(shifted.getUTCMinutes())}`,
+    };
+  }
+  function buildInstantInTz(tz, ymd, hour, minute) {
+    const [y, mo, d] = ymd.split("-").map(Number);
+    const localTs = Date.UTC(y, mo - 1, d, hour, minute);
+    const o1 = tzOffsetMinutes(tz, localTs);
+    let ts = localTs - o1 * 60000;
+    const o2 = tzOffsetMinutes(tz, ts);
+    if (o2 !== o1) ts = localTs - o2 * 60000;
+    return new Date(ts);
+  }
+  function zoneLabel(tz, at = Date.now()) {
+    const offset = tzOffsetMinutes(tz, at);
+    const sign = offset >= 0 ? "+" : "-";
+    const abs = Math.abs(offset);
+    const h = Math.floor(abs / 60);
+    const m = abs % 60;
+    return `GMT${sign}${h}${m ? `:${String(m).padStart(2, "0")}` : ""}`;
+  }
+  function describeWhen(iso, tz = null) {
+    if (!iso) return "";
+    const zone = tz || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const w = wallPartsInTz(zone, iso);
+    const nowW = wallPartsInTz(zone, Date.now());
+    const tmrwW = wallPartsInTz(zone, Date.now() + DAY_MS);
+    const h12 = w.hour % 12 || 12;
+    const ampm = w.hour >= 12 ? "PM" : "AM";
+    const time = `${h12}:${String(w.minute).padStart(2, "0")} ${ampm}`;
+    if (w.ymd === nowW.ymd) return `Today, ${time}`;
+    if (w.ymd === tmrwW.ymd) return `Tomorrow, ${time}`;
+    return `${WEEKDAYS[w.dow]} ${w.day} ${MONTHS[w.month - 1]}, ${time}`;
+  }
+  function formatDayMonth(iso) {
+    if (!iso) return "";
+    const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  }
+  function formatSentStamp(iso) {
     if (!iso) return "";
     const d = new Date(iso);
-    const today = startOfDay(new Date());
-    const t = formatTime(d);
-    if (isSameDay(d, today)) return `Today, ${t}`;
-    if (isSameDay(d, addDays(today, 1))) return `Tomorrow, ${t}`;
-    return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}, ${t}`;
+    return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} · ${formatTime(d)}`;
   }
   function nextCheckInLabel(iso) {
     if (!iso) return "Not scheduled";
@@ -473,6 +578,19 @@
       else localStorage.removeItem(WRITE_OWN_PREFIX + contactId);
     } catch { /* ignore */ }
   }
+  function getDraftEditCache(draftId) {
+    try {
+      const raw = localStorage.getItem(DRAFT_EDIT_PREFIX + draftId);
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  }
+  function setDraftEditCache(draftId, data) {
+    try {
+      if (data) localStorage.setItem(DRAFT_EDIT_PREFIX + draftId, JSON.stringify(data));
+      else localStorage.removeItem(DRAFT_EDIT_PREFIX + draftId);
+    } catch { /* ignore */ }
+  }
+  function clearDraftEditCache(draftId) { setDraftEditCache(draftId, null); }
 
   /* ---- Search helper ---- */
   function contactHaystack(c) {
@@ -671,6 +789,7 @@
     draftChannel: "whatsapp",
     draftSaveStatus: "", // "" | "saving" | "saved" | "error"
     draftWriting: false,
+    draftGenFailed: false,
     draftReturnTo: null,
 
     // Write own state
@@ -690,6 +809,7 @@
 
     // Modal state
     modalOnClose: null,
+    modalBeforeClose: null,
   };
 
   let autoSaveTimer = null;
@@ -722,7 +842,7 @@
 
   function contactById(id) { return state.contacts.find((c) => c.id === id) || null; }
   function draftById(id) { return state.drafts.find((m) => m.id === id) || null; }
-  function waitingDraftCount() { return state.drafts.filter((m) => draftTabOf(m) === "review").length; }
+  function waitingDraftCount() { return state.drafts.filter((m) => m.status === "draft" || m.status === "queued").length; }
   function unreadNotifCount() { return state.notifications.filter((n) => !n.opened_at).length; }
 
   /* ---- Hash Routing ---- */
@@ -883,6 +1003,7 @@
     }
   }
 
+  let tickTimer = null;
   function startPolling() {
     stopPolling();
     pollTimer = setInterval(async () => {
@@ -899,10 +1020,23 @@
         }
       } catch { /* retry next tick */ }
     }, 20000);
+    // 10s live clock tick on Drafts / Schedule so locked (<1m) & overdue states update automatically
+    tickTimer = setInterval(() => {
+      if (!state.user || document.hidden) return;
+      if (state.view === "drafts") {
+        const now = Date.now();
+        const hasDue = state.drafts.some((m) => m.status === "approved" && m.scheduled_for && new Date(m.scheduled_for).getTime() <= now);
+        if (hasDue) void loadAllData({ silent: true });
+        else renderCurrentView();
+      } else if (state.view === "schedule") {
+        renderCurrentView();
+      }
+    }, 10000);
   }
 
   function stopPolling() {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
   }
 
   /* -----------------------------------------------------------------------
@@ -980,61 +1114,69 @@
   function computeUpNext() {
     const today = startOfDay(new Date());
     const tomorrow = addDays(today, 1);
-    const weekEnd = addDays(today, 7);
-    const items = [];
-    const seenContacts = new Set();
+    const weekEnd = addDays(today, 8);
+    const now = Date.now();
 
-    // Active touchpoints
-    state.touchpoints.forEach((tp) => {
+    const reminders = state.drafts.filter((m) => (m.status === "approved" && Boolean(m.scheduled_for)) || m.status === "queued");
+    const coveredTpIds = new Set(reminders.map((m) => m.touchpoint).filter(Boolean));
+    const slots = [];
+    state.touchpoints.filter((tp) => !coveredTpIds.has(tp.id)).forEach((tp) => {
+      const due = new Date(tp.due_at);
+      const isOverdue = tp.status === "overdue" || due.getTime() < now;
+      slots.push({ due, bucket: isOverdue ? "overdue" : due < tomorrow ? "today" : due < weekEnd ? "week" : "later" });
+    });
+    reminders.forEach((m) => {
+      const due = new Date(m.scheduled_for || m.updated_at);
+      if (Number.isNaN(due.getTime())) return;
+      const bucket = due.getTime() < now ? "overdue" : due < tomorrow ? "today" : due < weekEnd ? "week" : "later";
+      slots.push({ due, bucket });
+    });
+
+    const items = [];
+    const sortedTp = [...state.touchpoints].sort((a, b) => a.due_at.localeCompare(b.due_at));
+    sortedTp.forEach((tp) => {
       const c = contactById(tp.contact_id);
       if (!c) return;
       const due = new Date(tp.due_at);
-      const isOverdue = tp.status === "overdue" || due < new Date();
+      const isOverdue = tp.status === "overdue" || due.getTime() < now;
       const draft = state.drafts.find((m) => m.contact === c.id && ["draft", "queued"].includes(m.status));
-      const days = daysSince(c.last_contacted_at) ?? daysSince(c.created_at) ?? 0;
-      const health = computeHealth(days, intervalOfContact(c));
-      let bucket = "later";
-      if (isOverdue) bucket = "overdue";
-      else if (due < tomorrow) bucket = "today";
-      else if (due < weekEnd) bucket = "week";
+      const days = daysSince(c.last_contacted_at);
+      const health = contactHealth(c);
       items.push({
         key: `tp-${tp.id}`,
         contact: c,
         due,
         isOverdue,
-        bucket,
+        daysLate: isOverdue ? (daysSince(tp.due_at) || 1) : 0,
+        bucket: isOverdue ? "overdue" : due < tomorrow ? "today" : "upcoming",
+        lastContactDays: days,
         draftId: draft?.id || null,
         health,
-        label: draft ? "Draft ready" : tp.reasons?.length ? `Why: ${tp.reasons[0]}` : (RELATIONSHIP_LABEL[c.relationship] || "Check-in"),
       });
-      seenContacts.add(c.id);
     });
 
-    // Scheduled / queued messages not already covered by a touchpoint
-    state.drafts.forEach((m) => {
-      if (!["approved", "queued"].includes(m.status) || !m.scheduled_for) return;
+    // Also include approved/queued reminders whose contact has no touchpoint
+    const tpContacts = new Set(items.map((x) => x.contact.id));
+    reminders.forEach((m) => {
       const c = contactById(m.contact);
-      if (!c || seenContacts.has(c.id)) return;
-      const due = new Date(m.scheduled_for);
-      const isOverdue = m.status === "queued" || due < new Date();
-      let bucket = "later";
-      if (isOverdue) bucket = "overdue";
-      else if (due < tomorrow) bucket = "today";
-      else if (due < weekEnd) bucket = "week";
+      if (!c || tpContacts.has(c.id)) return;
+      const due = new Date(m.scheduled_for || m.updated_at);
+      const isOverdue = m.status === "queued" || due.getTime() < now;
       items.push({
         key: `msg-${m.id}`,
         contact: c,
         due,
         isOverdue,
-        bucket,
+        daysLate: isOverdue ? (daysSince(m.scheduled_for || m.updated_at) || 1) : 0,
+        bucket: isOverdue ? "overdue" : due < tomorrow ? "today" : "upcoming",
+        lastContactDays: daysSince(c.last_contacted_at),
         draftId: m.id,
         health: contactHealth(c),
-        label: `${PURPOSE_LABEL[m.purpose] || "Message"} · ${CHANNEL_LABEL[channelFromApi(m.channel || c.preferred_channel)]}`,
       });
     });
 
     items.sort((a, b) => a.due - b.due);
-    return items;
+    return { items: items.slice(0, 10), slots };
   }
 
   /* -----------------------------------------------------------------------
@@ -1163,7 +1305,7 @@
           <div class="auth-icon-tile">${I.mailCheck}</div>
           <div>
             <h2 class="auth-title">Check your email</h2>
-            <p class="auth-subtitle">If an account exists for <strong>${esc(state.forgotEmail)}</strong>, we sent a 6-digit code. It expires in 10 minutes.</p>
+            <p class="auth-subtitle">If an account exists for <strong>${esc(state.forgotEmail)}</strong>, we sent a 6-digit code to it. It expires in 10 minutes. Check your spam folder too.</p>
           </div>
           ${state.forgotChallenge?.debug_code ? `<div class="banner banner-warn"><span><strong>Dev code:</strong> ${esc(state.forgotChallenge.debug_code)}</span></div>` : ""}
           ${errBox}${infoBox}
@@ -1243,6 +1385,10 @@
         <button class="btn btn-primary btn-full" type="submit" ${state.authBusy ? "disabled" : ""}>
           ${state.authBusy ? `<span class="spinner spinner-sm spinner-light"></span>` : "Log in"}
         </button>
+        <div class="or-row"><span class="or-line"></span><span class="or-text">or</span><span class="or-line"></span></div>
+        <button class="btn btn-secondary btn-full" type="button" data-auth-action="google-soon">
+          <span class="google-g">G</span><span>Continue with Google</span>
+        </button>
         <div class="auth-footer-row">
           <span>New here?</span>
           <button class="auth-link" type="button" data-auth-action="go-signup">Sign up</button>
@@ -1311,11 +1457,11 @@
       });
     }
 
-    const upNext = computeUpNext();
-    const dueToday = upNext.filter((x) => x.bucket === "today").length;
-    const overdueList = upNext.filter((x) => x.bucket === "overdue");
-    const overdue = overdueList.length;
-    const laterThisWeek = upNext.filter((x) => x.bucket === "week").length;
+    const { items: upNext, slots } = computeUpNext();
+    const dueToday = slots.filter((x) => x.bucket === "today").length;
+    const overdue = slots.filter((x) => x.bucket === "overdue").length;
+    const laterThisWeek = slots.filter((x) => x.bucket === "week").length;
+    const overdueList = upNext.filter((x) => x.isOverdue);
     const waiting = waitingDraftCount();
 
     const avgHealth = Math.round(state.contacts.reduce((sum, c) => sum + contactHealth(c), 0) / state.contacts.length);
@@ -1327,27 +1473,30 @@
       heroSub = names.length ? `${lead} — start with ${names.join(" and ")}.` : `${lead}.`;
     }
 
-    const rowsHTML = upNext.slice(0, 5).map((item, idx) => {
+    const lastTalkText = (d) => d === null ? "Never talked" : d === 0 ? "Talked today" : d === 1 ? "1 day ago" : `${d} days ago`;
+    const rowsHTML = upNext.map((item, idx) => {
       const badgeClass = item.isOverdue ? "badge-red" : item.bucket === "today" ? "badge-blue" : "badge-gray";
       const badgeText = item.isOverdue
-        ? `${Math.max(1, Math.round((Date.now() - item.due) / DAY_MS))}d late`
+        ? (item.daysLate === 1 ? "1 day late" : `${item.daysLate} days late`)
         : item.bucket === "today"
           ? "Today"
-          : shortDate(item.due);
+          : WEEKDAYS[item.due.getDay()];
+      const rel = RELATIONSHIP_LABEL[item.contact.relationship] || cap(item.contact.relationship);
+      const sub = `${rel} · ${lastTalkText(item.lastContactDays)}`;
       const targetAttr = item.draftId
         ? `data-action="open-review" data-id="${esc(item.draftId)}"`
         : `data-action="open-contact" data-id="${esc(item.contact.id)}"`;
       return `${idx > 0 ? `<div class="list-divider"></div>` : ""}
-        <button class="row-item interactive" type="button" ${targetAttr}>
+        <button class="row-item upnext-row interactive" type="button" ${targetAttr}>
           ${avatarHTML(item.contact.name, item.contact.photo, "md")}
           <span class="row-main">
-            <span class="row-title">${esc(item.contact.name)}</span>
-            <span class="row-sub">${esc(item.label)}</span>
+            <span class="name-line">
+              <span class="row-title">${esc(item.contact.name)}</span>
+              <span class="badge ${badgeClass}">${esc(badgeText)}</span>
+            </span>
+            <span class="row-sub">${esc(sub)}</span>
           </span>
-          <span class="row-trailing">
-            <span class="badge ${badgeClass}">${esc(badgeText)}</span>
-            ${healthRingHTML(item.health, 38, 3.5)}
-          </span>
+          ${healthRingHTML(item.health, 40, 4)}
         </button>`;
     }).join("");
 
@@ -1404,7 +1553,7 @@
     const counts = { all: state.contacts.length, mentor: 0, friend: 0, family: 0, colleague: 0, other: 0 };
     state.contacts.forEach((c) => { counts[c.relationship] = (counts[c.relationship] || 0) + 1; });
 
-    const filters = ["all", "mentor", "friend", "family", "colleague", "other"];
+    const filters = ["all", ...RELATIONSHIP_ORDER];
     const sortLabels = {
       "health-asc": "Lowest health first",
       "health-desc": "Highest health first",
@@ -1432,16 +1581,17 @@
           const h = contactHealth(c);
           const days = daysSince(c.last_contacted_at) ?? daysSince(c.created_at) ?? 0;
           const rel = RELATIONSHIP_LABEL[c.relationship] || cap(c.relationship);
-          const tagNote = (c.tags || []).slice(0, 2).map((t) => t.name).join(" · ");
           return `${idx > 0 ? `<div class="list-divider"></div>` : ""}
-            <div class="row-item interactive" role="button" tabindex="0" data-action="open-contact" data-id="${esc(c.id)}">
-              ${avatarHTML(c.name, c.photo, "md")}
+            <div class="row-item interactive" role="button" tabindex="0" data-action="open-topic" data-id="${esc(c.id)}" aria-label="Message ${esc(c.name)}, ${esc(rel)}">
+              <button class="row-avatar-btn" type="button" data-action="open-contact" data-id="${esc(c.id)}" title="Open ${esc(c.name)}'s profile" aria-label="Open ${esc(c.name)}'s profile">
+                ${avatarHTML(c.name, c.photo, "md")}
+              </button>
               <span class="row-main">
                 <span class="row-title">${esc(c.name)}</span>
-                <span class="row-sub">${esc(rel)} · ${days === 0 ? "today" : `${days}d ago`}${tagNote ? ` · ${esc(tagNote)}` : ""}</span>
+                <span class="row-sub">${esc(rel)} · ${days} days ago</span>
               </span>
               <span class="row-trailing">
-                <button class="row-action-btn" type="button" data-action="open-topic" data-id="${esc(c.id)}" aria-label="Message ${esc(c.name)}" title="Message ${esc(c.name)}">${I.sparkles}</button>
+                <button class="btn btn-secondary btn-xs" type="button" data-action="open-contact" data-id="${esc(c.id)}">Profile</button>
                 ${healthRingHTML(h, 40, 4)}
               </span>
             </div>`;
@@ -1562,11 +1712,13 @@
             kind: "interaction",
             sub: it.kind,
             at: it.occurred_at,
-            title: (INTERACTION_META[it.kind] || INTERACTION_META.custom).label + (it.channel ? ` · ${CHANNEL_LABEL[channelFromApi(it.channel)] || cap(it.channel)}` : ""),
-            note: it.notes,
+            title: it.kind === "message"
+              ? `Sent a message${it.channel ? ` on ${CHANNEL_LABEL[channelFromApi(it.channel)] || cap(it.channel)}` : ""}`
+              : "Logged a conversation",
+            note: it.notes && it.kind !== "message" ? it.notes : "",
           }))
         : timeline.filter((t) => t.kind === "interaction").map((t) => ({
-            id: t.id, kind: "interaction", sub: "message", at: t.at, title: "Talk", note: t.summary,
+            id: t.id, kind: "interaction", sub: "message", at: t.at, title: "Logged a conversation", note: t.summary,
           }));
       tabBody = historyItems.length === 0
         ? emptyStateHTML({
@@ -1595,15 +1747,13 @@
           }).join("")}</div>`;
     } else {
       const rows = [
-        ["Phone (SMS)", c.phone],
+        ["Phone", c.phone],
         ["WhatsApp", c.whatsapp],
         ["Telegram", c.telegram],
         ["Messenger", c.messenger],
         ["Email", c.email],
-        ["Birthday", c.birthday ? formatFullDate(c.birthday + "T00:00:00") : ""],
-        ["Timezone", c.timezone],
-        ["Preferred channel", prefChannel],
-        ["Status", cap(c.status)],
+        ["Birthday", c.birthday ? formatDayMonth(c.birthday) : ""],
+        ["Timezone", c.timezone ? timezoneDisplayLabel(c.timezone) : ""],
       ].filter(([, v]) => Boolean(v));
       tabBody = `<div class="stack-md">
         <div class="card">${rows.map(([lbl, val], idx) => `${idx > 0 ? `<div class="list-divider"></div>` : ""}
@@ -1624,6 +1774,7 @@
             <span class="avatar-upload-badge">${I.camera}</span>
             <input type="file" accept="image/jpeg,image/png,image/webp" data-upload-contact-photo="${esc(c.id)}">
           </label>
+          <span class="photo-hint">${c.photo ? "Change photo" : "Add photo"}</span>
           <h1 class="profile-name">${esc(c.name)}</h1>
           <div class="pills-row">
             <span class="badge badge-indigo">${esc(RELATIONSHIP_LABEL[c.relationship] || cap(c.relationship))}</span>
@@ -1738,57 +1889,74 @@
     const c = contactById(m.contact);
     const name = c?.name || m.contact_info?.name || "Contact";
     const photo = c?.photo || m.contact_info?.photo || null;
-    const health = c ? contactHealth(c) : 50;
     const ch = channelFromApi(m.channel || c?.preferred_channel || m.contact_info?.preferred_channel);
+    const tz = c?.timezone || m.contact_info?.timezone || null;
     const purpose = PURPOSE_LABEL[m.purpose] || "Message";
     const tab = draftTabOf(m);
-    const locked = tab === "scheduled" && isLockedSchedule(m.scheduled_for);
+    const scheduled = tab === "scheduled" && Boolean(m.scheduled_for);
+    const sent = tab === "sent";
+    const late = daysLateOf(m);
+    const locked = scheduled && isLockedSchedule(m.scheduled_for);
+    const attempts = Array.isArray(m.delivery_attempts) ? m.delivery_attempts : [];
+    const latestFail = attempts.length ? [...attempts].sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))[0]?.error : "";
+    const toneDisplay = cap(toneFromApi(m.tone));
+    const lenDisplay = cap(m.length || "medium");
 
-    let badge = `<span class="badge badge-blue">Draft</span>`;
-    if (m.status === "queued") badge = `<span class="badge badge-amber">Ready to send</span>`;
-    else if (tab === "scheduled") badge = `<span class="badge badge-gray">${esc(describeWhen(m.scheduled_for))}</span>`;
-    else if (tab === "sent") badge = `<span class="badge badge-green">Sent</span>`;
-    else if (tab === "failed") badge = `<span class="badge badge-red">${m.status === "cancelled" ? "Cancelled" : "Failed"}</span>`;
+    const topRight = scheduled
+      ? `<span class="badge badge-amber">${I.bell.replace('width="20" height="20"', 'width="13" height="13"')}<span>Reminder</span></span>`
+      : `<span class="badge badge-blue">${esc(CHANNEL_LABEL[ch])}</span>`;
 
-    let actions = "";
-    if (tab === "scheduled") {
-      actions = `<button class="btn btn-secondary btn-xs" type="button" data-action="change-draft-time" data-id="${esc(m.id)}" ${locked ? "disabled" : ""}>Change time</button>
-        <button class="btn btn-primary btn-xs" type="button" data-action="open-review" data-id="${esc(m.id)}" ${locked ? "disabled" : ""}>Send now</button>
-        <button class="btn btn-danger-outline btn-xs" type="button" data-action="cancel-draft-schedule" data-id="${esc(m.id)}" ${locked ? "disabled" : ""}>Cancel</button>`;
-    } else if (tab === "sent") {
-      actions = `<button class="btn btn-secondary btn-xs" type="button" data-action="reschedule-sent" data-id="${esc(m.id)}">Reschedule</button>`;
-    } else if (tab === "failed") {
-      actions = `<button class="btn btn-primary btn-xs" type="button" data-action="open-review" data-id="${esc(m.id)}">Retry</button>
-        <button class="btn btn-danger-outline btn-xs" type="button" data-action="delete-draft" data-id="${esc(m.id)}">Delete</button>`;
-    } else {
-      actions = `<button class="btn btn-primary btn-xs" type="button" data-action="open-review" data-id="${esc(m.id)}">${m.status === "queued" ? "Open & send" : "Review"}</button>
-        <button class="btn btn-danger-outline btn-xs" type="button" data-action="delete-draft" data-id="${esc(m.id)}">Delete</button>`;
+    let subLine = `<span class="msg-meta" style="${late > 0 ? "color:var(--low)" : ""}">${esc(purpose)}${late > 0 ? ` · ${late} ${late === 1 ? "day" : "days"} late` : ""}</span>`;
+    if (scheduled) {
+      subLine = `<span class="msg-when">${esc(describeWhen(m.scheduled_for, tz))}</span>`;
+    } else if (sent) {
+      subLine = `<span class="msg-meta">Sent · ${esc(formatSentStamp(m.updated_at || m.created_at).replace(" · ", ", "))}</span>`;
     }
 
-    const openAttr = tab === "sent"
+    let bodyHTML = `<p class="msg-preview">${esc(m.body || "(Empty draft)")}</p>`;
+    if (scheduled) {
+      bodyHTML = `<p class="msg-line">We'll ping you and open ${esc(CHANNEL_LABEL[ch])} with the message ready.</p>`;
+    } else if (sent) {
+      bodyHTML = `<p class="msg-preview">${esc(m.body || "")}</p>
+        <p class="msg-meta" style="margin-top:6px">${esc(purpose)} · ${esc(toneDisplay)} · ${esc(lenDisplay)}</p>`;
+    }
+
+    let actions = "";
+    if (scheduled) {
+      actions = `<div class="msg-card-actions">
+        <button class="btn btn-secondary btn-sm" type="button" data-action="change-draft-time" data-id="${esc(m.id)}" ${locked ? "disabled" : ""}>Change time</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="open-review" data-id="${esc(m.id)}" ${locked ? "disabled" : ""}>Send now</button>
+        <button class="btn btn-danger-outline btn-sm" type="button" data-action="cancel-draft-schedule" data-id="${esc(m.id)}" ${locked ? "disabled" : ""}>Cancel</button>
+      </div>`;
+    } else if (sent) {
+      actions = `<div class="msg-card-actions">
+        <button class="btn btn-secondary btn-sm" type="button" data-action="reschedule-sent" data-id="${esc(m.id)}">Reschedule</button>
+      </div>`;
+    } else if (tab === "failed") {
+      actions = `<div class="msg-card-actions">
+        <button class="btn btn-secondary btn-sm" type="button" data-action="open-review" data-id="${esc(m.id)}">Retry</button>
+      </div>`;
+    }
+
+    const openAttr = sent
       ? `data-action="open-sent-sheet" data-id="${esc(m.id)}"`
       : `data-action="open-review" data-id="${esc(m.id)}"`;
 
     return `<article class="msg-card ${highlighted ? "highlighted" : ""}">
-      <button class="msg-card-main" type="button" ${openAttr}>
-        ${avatarHTML(name, photo, "md")}
-        <span class="flex-1">
-          <span style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <strong style="font-size:15.5px;color:var(--text)">${esc(name)}</strong>
-            ${badge}
+      <button class="msg-card-main" type="button" ${openAttr} style="flex-direction:column;gap:0">
+        <span style="display:flex;align-items:center;gap:12px;width:100%">
+          ${avatarHTML(name, photo, "md")}
+          <span class="flex-1" style="min-width:0">
+            <strong style="display:block;font-size:16px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(name)}</strong>
+            ${subLine}
           </span>
-          <span class="msg-meta">
-            <span>${esc(purpose)}</span><span>·</span><span>${esc(CHANNEL_LABEL[ch])}</span>
-            ${tab === "sent" ? `<span>·</span><span>${esc(formatFullDate(m.updated_at || m.created_at))}</span>` : ""}
-          </span>
-          <p class="msg-preview">${esc(m.body || "(Empty draft)")}</p>
+          ${topRight}
         </span>
-        ${healthRingHTML(health, 38, 3.5)}
+        ${bodyHTML}
+        ${tab === "failed" && latestFail ? `<p class="msg-failure">${esc(latestFail)}</p>` : ""}
       </button>
-      <div class="msg-card-footer">
-        <span class="msg-note">${locked ? "Sends in under a minute — locked." : esc(m.generator === "template" || m.generator === "template-fallback" ? "Template draft" : m.generator ? `Generated · ${m.generator}` : "")}</span>
-        <div class="msg-actions">${actions}</div>
-      </div>
+      ${actions}
+      ${locked ? `<span class="msg-note">Sends in under a minute, so it can no longer be changed.</span>` : ""}
     </article>`;
   }
 
@@ -1796,6 +1964,7 @@
   async function loadDraftForReview(draftId, params = {}) {
     clearAutoSave();
     state.draftWriting = false;
+    state.draftGenFailed = false;
     state.draftSaveStatus = "";
     state.activeDraft = null;
     renderCurrentView();
@@ -1804,11 +1973,12 @@
       const c = contactById(m.contact) || await api(`/contacts/${m.contact}/`).catch(() => null);
       if (c && !contactById(c.id)) state.contacts.push(c);
       state.activeDraft = m;
-      state.draftBody = m.body || "";
-      state.draftTone = m.tone === "custom" ? "warm" : (m.tone || "warm");
+      const pending = getDraftEditCache(m.id);
+      state.draftBody = pending?.body ?? m.body ?? "";
+      state.draftTone = pending?.tone ?? (m.tone === "custom" ? "warm" : (m.tone || "warm"));
       state.draftLength = m.length || "medium";
       state.draftInstruction = m.custom_instruction === "manual" ? "" : (m.custom_instruction || "");
-      state.draftChannel = m.channel ? channelFromApi(m.channel) : defaultChannelFor(c);
+      state.draftChannel = pending?.channel ?? (m.channel ? channelFromApi(m.channel) : defaultChannelFor(c));
       if (state.view === "reviewDraft") {
         renderCurrentView();
         if (params.openSchedule) openScheduleSheet(m);
@@ -1822,6 +1992,12 @@
   function queueDraftAutoSave() {
     clearAutoSave();
     if (!state.activeDraft || !["draft", "approved", "failed"].includes(state.activeDraft.status)) return;
+    setDraftEditCache(state.activeDraft.id, { body: state.draftBody, tone: state.draftTone, channel: state.draftChannel });
+    if (!navigator.onLine) {
+      state.draftSaveStatus = "offline";
+      updateDraftSaveIndicator();
+      return;
+    }
     state.draftSaveStatus = "saving";
     updateDraftSaveIndicator();
     autoSaveTimer = setTimeout(() => { void flushDraftSave(); }, 800);
@@ -1836,13 +2012,14 @@
         method: "PATCH",
         body: JSON.stringify({
           body: state.draftBody,
-          tone: state.draftTone,
+          tone: toneToApi(state.draftTone),
           length: state.draftLength,
           custom_instruction: state.draftInstruction,
           channel: channelToApi(state.draftChannel),
         }),
       });
       state.activeDraft = updated;
+      clearDraftEditCache(updated.id);
       const idx = state.drafts.findIndex((x) => x.id === updated.id);
       if (idx >= 0) state.drafts[idx] = updated;
       state.draftSaveStatus = "saved";
@@ -1860,6 +2037,7 @@
     if (!el) return;
     if (state.draftSaveStatus === "saving") el.textContent = "Saving…";
     else if (state.draftSaveStatus === "saved") el.textContent = "Saved";
+    else if (state.draftSaveStatus === "offline") el.textContent = "Saved offline — syncs on reconnect";
     else if (state.draftSaveStatus === "error") el.textContent = "Could not save — will retry";
     else el.textContent = "";
   }
@@ -1894,7 +2072,13 @@
     const memoriesUsed = (m.context_snapshot?.memories || []).map((x) => typeof x === "string" ? x : x?.content).filter(Boolean);
     const canEdit = ["draft", "approved", "failed"].includes(m.status);
     const locked = m.status === "approved" && isLockedSchedule(m.scheduled_for);
-    const scheduleNote = m.scheduled_for && m.status === "approved" ? `Scheduled for ${describeWhen(m.scheduled_for)}.` : "";
+    const cTz = c?.timezone || state.user?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const scheduleNote = m.scheduled_for && m.status === "approved" ? `Scheduled for ${describeWhen(m.scheduled_for, cTz).toLowerCase()}.` : "";
+    let blockedReason = "";
+    if (!navigator.onLine) blockedReason = "You're offline. Send, Schedule and AI drafts are unavailable.";
+    else if (state.draftWriting) blockedReason = "Writing your draft…";
+    else if (!state.draftBody.trim()) blockedReason = "Write something to send.";
+    const sendDisabled = Boolean(blockedReason);
 
     return `${bar}
       <div class="stack-lg">
@@ -1918,7 +2102,7 @@
         <div>
           <p class="field-label" style="margin:0 0 8px">Tone</p>
           <div class="chips-wrap">
-            ${TONE_OPTIONS.map((t) => `<button class="chip ${state.draftTone === t.value ? "selected" : ""}" type="button" data-draft-tone="${t.value}" ${state.draftWriting ? "disabled" : ""}>${t.label}</button>`).join("")}
+            ${DRAFT_TONE_OPTIONS.map((t) => `<button class="chip ${state.draftTone === t.value ? "selected" : ""}" type="button" data-draft-tone="${t.value}" ${state.draftWriting ? "disabled" : ""}>${t.label}</button>`).join("")}
           </div>
         </div>
 
@@ -1932,23 +2116,31 @@
         <div class="field">
           <label class="field-label" for="review-instruction">Direction / Custom instruction</label>
           <textarea id="review-instruction" class="textarea" style="min-height:74px" maxlength="1000" placeholder="e.g. Mention their new job, keep it light" ${state.draftWriting ? "disabled" : ""}>${esc(state.draftInstruction)}</textarea>
-          <p class="field-hint">Pick tone, length and direction, then click Regenerate.</p>
+          <p class="field-hint">Pick tone, length and direction, then tap Regenerate.</p>
         </div>` : `<div class="banner banner-info">${I.info}<span>This message is <strong>${esc(m.status)}</strong>. You can still send or delete it.</span></div>`}
 
         <div>
           <div class="label-row">
             <label class="field-label" for="review-body">Message</label>
-            ${canEdit ? `<button class="btn btn-secondary btn-xs" type="button" data-action="regenerate-draft" ${state.draftWriting ? "disabled" : ""}>${I.refresh}<span>Regenerate</span></button>` : ""}
+            ${canEdit ? `<button class="btn btn-secondary btn-xs" type="button" data-action="regenerate-draft" ${state.draftWriting || !navigator.onLine ? "disabled" : ""}>${I.refresh}<span>Regenerate</span></button>` : ""}
           </div>
           <div class="editor-wrap">
             <textarea id="review-body" class="textarea draft-editor" placeholder="Write your message" ${!canEdit || state.draftWriting ? "disabled" : ""}>${esc(state.draftBody)}</textarea>
             ${state.draftWriting ? `<div class="editor-overlay"><span class="spinner"></span><span>Writing your draft…</span></div>` : ""}
           </div>
           <div class="editor-meta">
-            <span id="draft-save-status">${state.draftSaveStatus === "saved" ? "Saved" : state.draftSaveStatus === "saving" ? "Saving…" : ""}</span>
+            <span id="draft-save-status">${state.draftSaveStatus === "saved" ? "Saved" : state.draftSaveStatus === "saving" ? "Saving…" : state.draftSaveStatus === "offline" ? "Saved offline — syncs on reconnect" : ""}</span>
             <span id="review-char-count" class="char-counter">${state.draftBody.length} / ${maxLen}</span>
           </div>
         </div>
+
+        ${state.draftGenFailed ? `<div class="error-card">
+          <p class="error-card-title">Couldn't write a draft</p>
+          <div class="footer-btn-row">
+            <button class="btn btn-primary btn-sm flex-1" type="button" data-action="regenerate-draft" ${!navigator.onLine ? "disabled" : ""}>Try again</button>
+            <button class="btn btn-secondary btn-sm flex-1" type="button" data-action="review-write-own">Write my own</button>
+          </div>
+        </div>` : ""}
 
         ${memoriesUsed.length ? `<div>
           <p class="field-label" style="margin:0 0 8px">Written from</p>
@@ -1956,20 +2148,24 @@
         </div>` : ""}
 
         <div>
-          <p class="field-label" style="margin:0 0 8px">Send via</p>
-          <div class="chips-wrap">
-            ${channels.map((ch) => `<button class="chip ${state.draftChannel === ch ? "selected-blue" : ""}" type="button" data-draft-channel="${ch}">${esc(CHANNEL_LABEL[ch])}</button>`).join("")}
-          </div>
-          <button class="inline-link" style="margin-top:8px" type="button" data-action="edit-contact" data-id="${esc(m.contact)}">Use another medium (add phone, email, or handle)</button>
+          ${channels.length > 1 ? `<p class="field-label" style="margin:0 0 8px">Send via</p>
+          <div class="channel-grid">
+            ${channels.map((ch) => `<button class="channel-pill ${state.draftChannel === ch ? "selected" : ""}" type="button" data-draft-channel="${ch}">${esc(CHANNEL_LABEL[ch])}</button>`).join("")}
+          </div>` : ""}
+          ${hasMissingChannel(c) ? `<div class="use-another-wrap">
+            <button class="inline-link" type="button" data-action="edit-contact" data-id="${esc(m.contact)}">Use another medium</button>
+            <span class="field-hint">Add a number or username in the contact's details to unlock more ways to send.</span>
+          </div>` : ""}
         </div>
 
         <div class="sticky-footer">
           <p class="from-line">${esc(whereFromLine(state.draftChannel))}</p>
           ${scheduleNote ? `<p class="from-line"><strong>${esc(scheduleNote)}</strong></p>` : ""}
           <div class="footer-btn-row">
-            <button class="btn btn-secondary flex-1" type="button" data-action="open-draft-schedule" ${state.draftWriting || locked || !state.draftBody.trim() ? "disabled" : ""}>Schedule</button>
-            <button class="btn btn-primary flex-wide" type="button" data-action="send-draft" ${state.draftWriting || !state.draftBody.trim() ? "disabled" : ""}>Send via ${esc(CHANNEL_LABEL[state.draftChannel])}</button>
+            <button class="btn btn-secondary flex-1" type="button" data-action="open-draft-schedule" ${sendDisabled || locked ? "disabled" : ""}>Schedule</button>
+            <button class="btn btn-primary flex-wide" type="button" data-action="send-draft" ${sendDisabled ? "disabled" : ""}>Send via ${esc(CHANNEL_LABEL[state.draftChannel])}</button>
           </div>
+          ${blockedReason ? `<p class="from-line">${esc(blockedReason)}</p>` : ""}
         </div>
       </div>`;
   }
@@ -2045,19 +2241,23 @@
         </div>
 
         <div>
-          <p class="field-label" style="margin:0 0 8px">Send via</p>
-          <div class="chips-wrap">
-            ${channels.map((ch) => `<button class="chip ${state.writeOwnChannel === ch ? "selected-blue" : ""}" type="button" data-wo-channel="${ch}">${esc(CHANNEL_LABEL[ch])}</button>`).join("")}
-          </div>
-          <button class="inline-link" style="margin-top:8px" type="button" data-action="edit-contact" data-id="${esc(c.id)}">Use another medium</button>
+          ${channels.length > 1 ? `<p class="field-label" style="margin:0 0 8px">Send via</p>
+          <div class="channel-grid">
+            ${channels.map((ch) => `<button class="channel-pill ${state.writeOwnChannel === ch ? "selected" : ""}" type="button" data-wo-channel="${ch}">${esc(CHANNEL_LABEL[ch])}</button>`).join("")}
+          </div>` : ""}
+          ${hasMissingChannel(c) ? `<div class="use-another-wrap">
+            <button class="inline-link" type="button" data-action="edit-contact" data-id="${esc(c.id)}">Use another medium</button>
+            <span class="field-hint">Add a number or username in the contact's details to unlock more ways to send.</span>
+          </div>` : ""}
         </div>
 
         <div class="sticky-footer">
           <p class="from-line">${esc(whereFromLine(state.writeOwnChannel))}</p>
           <div class="footer-btn-row">
-            <button class="btn btn-secondary flex-1" type="button" id="wo-schedule-btn" data-action="wo-schedule" ${!state.writeOwnText.trim() ? "disabled" : ""}>Schedule</button>
-            <button class="btn btn-primary flex-wide" type="button" id="wo-send-btn" data-action="wo-send" ${!state.writeOwnText.trim() ? "disabled" : ""}>Send via ${esc(CHANNEL_LABEL[state.writeOwnChannel])}</button>
+            <button class="btn btn-secondary flex-1" type="button" id="wo-schedule-btn" data-action="wo-schedule" ${!navigator.onLine || !state.writeOwnText.trim() ? "disabled" : ""}>Schedule</button>
+            <button class="btn btn-primary flex-wide" type="button" id="wo-send-btn" data-action="wo-send" ${!navigator.onLine || !state.writeOwnText.trim() ? "disabled" : ""}>Send via ${esc(CHANNEL_LABEL[state.writeOwnChannel])}</button>
           </div>
+          ${!navigator.onLine ? `<p class="from-line">You're offline. Your message is saved. Reconnect to send.</p>` : !state.writeOwnText.trim() ? `<p class="from-line">Write something to send.</p>` : ""}
         </div>
       </div>`;
   }
@@ -2184,11 +2384,11 @@
     return actions.sort((a, b) => a.due - b.due);
   }
 
-  function renderScheduleRow(a, leading, trailing, idx) {
+  function renderScheduleRow(a, leading, trailing, idx, subtitleOverride = "") {
     const clickAttr = a.draftId
       ? `data-action="open-review" data-id="${esc(a.draftId)}"`
       : `data-action="open-contact" data-id="${esc(a.contactId)}"`;
-    const sub = `${a.kind} · ${a.channel}${a.reasons?.length ? ` · ${a.reasons[0]}` : ""}`;
+    const sub = subtitleOverride || `${a.kind} · ${a.channel}${a.reasons?.length ? ` · ${a.reasons[0]}` : ""}`;
     const tpBtns = a.type === "touchpoint" && !a.draftId
       ? `<button class="icon-btn" style="width:34px;height:34px" type="button" data-action="edit-touchpoint-time" data-id="${esc(a.rawId)}" title="Edit check-in time" aria-label="Edit time">${I.clock}</button>`
       : "";
@@ -2239,8 +2439,9 @@
           : `<div class="card">${beyond.map((a, i) => renderScheduleRow(
               a,
               avatarHTML(a.contactName, a.photo, "sm"),
-              `<span class="badge badge-gray">${esc(shortDate(a.date))}</span>`,
+              `<span class="faint">${I.chevronRight}</span>`,
               i,
+              `${a.kind} · ${a.channel} · ${fullDate(a.date)}${a.type === "message" && a.time ? ` · ${a.time}` : ""}`,
             )).join("")}</div>`}`;
     }
 
@@ -2287,7 +2488,7 @@
         ? `<div class="card-padded muted" style="font-size:14px">Nothing scheduled for this day.</div>`
         : selectedItems.map((a, i) => renderScheduleRow(
             a,
-            `<span class="schedule-lead">${esc(a.type === "message" ? a.time : "Due")}</span>`,
+            `<span class="schedule-lead">${esc(a.type === "message" ? a.time : "—")}</span>`,
             a.status === "ready"
               ? `<span class="badge ${a.kind === "Birthday" ? "badge-pink" : "badge-blue"}">Ready</span>`
               : `<span class="badge badge-gray">Scheduled</span>`,
@@ -2329,17 +2530,16 @@
       if (!items.length) return "";
       return `<p class="section-label">${title}</p>
         <div class="card">${items.map((n, i) => {
-          const isMsg = n.kind === "message" || Boolean(n.message_id);
+          const isNotSent = /was not sent/i.test(n.title || "");
+          const isOverdue = isNotSent || n.kind === "touchpoint" || !n.message_id;
           const isUnread = !n.opened_at;
           return `${i > 0 ? `<div class="list-divider"></div>` : ""}
             <button class="notif-row ${isUnread ? "unread" : ""}" type="button" data-action="open-notif" data-id="${esc(n.id)}">
-              <div class="cat-tile" style="background:${isMsg ? "#DBEAFE" : "#FEF3C7"};color:${isMsg ? "#1D4ED8" : "#92400E"}">${isMsg ? I.send : I.clock}</div>
+              <div class="cat-tile" style="background:${isOverdue ? "#FEF3C7" : "#DBEAFE"};color:${isOverdue ? "#92400E" : "#1D4ED8"}">${isOverdue ? I.clock : I.chatSquare}</div>
               <span class="row-main">
-                <span style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
-                  <strong style="font-size:14.5px;color:var(--text)">${esc(n.title)}</strong>
-                  <span class="faint" style="font-size:12px;white-space:nowrap">${esc(notifTimeLabel(n.created_at))}</span>
-                </span>
-                <span style="font-size:13.5px;color:var(--text-muted);line-height:1.4">${esc(n.body)}</span>
+                <strong style="font-size:15px;color:var(--text)">${esc(n.title)}</strong>
+                <span style="font-size:13.5px;color:var(--text-muted);line-height:1.45">${esc(n.body)}</span>
+                <span class="faint" style="font-size:12px;margin-top:2px">${esc(notifTimeLabel(n.created_at))}</span>
               </span>
               ${isUnread ? `<span class="notif-dot" aria-label="Unread"></span>` : ""}
             </button>`;
@@ -2396,14 +2596,14 @@
 
     <p class="section-label">Email</p>
     <div class="card">
-      <button class="settings-row" type="button" data-view="emailSettings">
-        <span class="settings-tile" style="background:#FEF3C7;color:#92400E">${I.at}</span>
-        <span class="row-main">
-          <span class="settings-title">Email server (SMTP)</span>
-          <span class="settings-sub">${esc(state.emailAccount?.from_email ? `Configured: ${state.emailAccount.from_email}` : "Sending address and mail server for test emails")}</span>
-        </span>
-        <span class="faint">${I.chevronRight}</span>
-      </button>
+          <button class="settings-row" type="button" data-view="emailSettings">
+            <span class="settings-tile" style="background:#FEF3C7;color:#92400E">${I.at}</span>
+            <span class="row-main">
+              <span class="settings-title">Email</span>
+              <span class="settings-sub">Sending address and mail server for Gmail</span>
+            </span>
+            <span class="faint">${I.chevronRight}</span>
+          </button>
     </div>
 
     <p class="section-label">Defaults for new contacts</p>
@@ -2441,8 +2641,7 @@
       <div class="list-divider"></div>
       <div class="toggle-row">
         <div>
-          <div class="settings-title">Daily summary</div>
-          <div class="settings-sub">Morning check-in reminder preference</div>
+          <div class="settings-title">Daily summary at ${esc((() => { const [h, m] = (s.dailyTime || "08:00").split(":").map(Number); return `${h % 12 || 12}:${String(m || 0).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; })())}</div>
         </div>
         <button class="switch ${s.notifyDaily ? "on" : ""}" type="button" role="switch" aria-checked="${s.notifyDaily}" data-toggle-setting="notifyDaily"><span class="switch-knob"></span></button>
       </div>
@@ -2464,7 +2663,7 @@
       <span></span>
     </header>
     <p class="muted" style="margin:0 0 16px;font-size:14px;line-height:1.55">
-      For Gmail, use <strong>smtp.gmail.com</strong>, port <strong>587</strong>, <strong>TLS</strong>, and an app password. Sending to a contact still opens your mail app with the message filled in.
+      Messages you send by Gmail go out from your own email account. For Gmail use smtp.gmail.com, port 587, TLS and an app password.
     </p>
     <form id="email-settings-form" class="card card-padded stack-md">
       <div class="field">
@@ -2510,7 +2709,7 @@
   /* -----------------------------------------------------------------------
      9. Modals & Sheets
      ----------------------------------------------------------------------- */
-  function openModal(html, { size = "", onClose = null } = {}) {
+  function openModal(html, { size = "", onClose = null, onBeforeClose = null } = {}) {
     const root = document.getElementById("modal-root");
     const panel = document.getElementById("modal-panel");
     if (!root || !panel) return;
@@ -2518,6 +2717,7 @@
     panel.innerHTML = html;
     root.classList.remove("hidden");
     state.modalOnClose = onClose;
+    state.modalBeforeClose = onBeforeClose;
     document.body.style.overflow = "hidden";
     const autoFocusEl = panel.querySelector("[autofocus]");
     if (autoFocusEl) setTimeout(() => autoFocusEl.focus(), 40);
@@ -2526,10 +2726,15 @@
   function closeModal({ triggerCallback = true } = {}) {
     const root = document.getElementById("modal-root");
     if (!root || root.classList.contains("hidden")) return;
+    if (triggerCallback && state.modalBeforeClose) {
+      const allow = state.modalBeforeClose();
+      if (allow === false) return;
+    }
     root.classList.add("hidden");
     document.body.style.overflow = "";
     const cb = state.modalOnClose;
     state.modalOnClose = null;
+    state.modalBeforeClose = null;
     if (triggerCallback && cb) cb();
   }
 
@@ -2683,14 +2888,17 @@
           method: "PATCH",
           body: JSON.stringify({ allow_drafting: Boolean(pickedMem[m.id]) }),
         })));
+        const defTone = state.settings.defaultTone || "warm";
+        const advisory = defTone === "advisory" ? ADVISORY_NOTE : "";
+        const mergedInst = [customInstruction, advisory].filter(Boolean).join(" ");
         const created = await api("/messages/generate/", {
           method: "POST",
           body: JSON.stringify({
             contact: contactId,
             purpose,
-            tone: state.settings.defaultTone || "warm",
+            tone: toneToApi(defTone),
             length: "medium",
-            custom_instruction: customInstruction,
+            custom_instruction: mergedInst,
             include_history: true,
           }),
         });
@@ -2745,112 +2953,156 @@
     });
   }
 
-  /* ---- Schedule Sheet Modal (for messages) ---- */
+  /* ---- Schedule Sheet Modal (M09b — exact mobile Day/Time/Timezone parity) ---- */
   function openScheduleSheet(message, { onCancel = null, onScheduled = null } = {}) {
     const c = contactById(message.contact);
     const channels = contactChannels(c);
     let selectedCh = message.channel ? channelFromApi(message.channel) : defaultChannelFor(c);
     if (!channels.includes(selectedCh)) selectedCh = channels[0];
 
-    const baseDate = message.scheduled_for && new Date(message.scheduled_for) > new Date()
-      ? new Date(message.scheduled_for)
-      : new Date(Date.now() + 3600000);
-    const tz = c?.timezone || state.user?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const tz = c?.timezone || state.user?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const nowWall = wallPartsInTz(tz, Date.now());
+    const tmrwWall = wallPartsInTz(tz, Date.now() + DAY_MS);
 
-    openModal(`
-      ${modalHeader("Schedule reminder", `We'll remind you at this time so you can send to ${c?.name || "them"}.`)}
-      <div class="chips-wrap" id="ss-presets">
-        <button class="chip" type="button" data-preset="15m">In 15 min</button>
-        <button class="chip" type="button" data-preset="1h">In 1 hour</button>
-        <button class="chip" type="button" data-preset="tmrw">Tomorrow 9 AM</button>
-        <button class="chip" type="button" data-preset="3d">In 3 days</button>
-      </div>
-      <div class="form-grid-2">
-        <div class="field">
-          <label class="field-label" for="ss-date">Date</label>
-          <input id="ss-date" type="date" class="input" min="${localDateInputValue(new Date())}" value="${localDateInputValue(baseDate)}">
-        </div>
-        <div class="field">
-          <label class="field-label" for="ss-time">Time</label>
-          <input id="ss-time" type="time" class="input" value="${localTimeInputValue(baseDate)}">
-        </div>
-      </div>
-      <div class="field">
-        <span class="field-label">Send via</span>
-        <div class="chips-wrap" id="ss-channels">
-          ${channels.map((ch) => `<button class="chip ${selectedCh === ch ? "selected-blue" : ""}" type="button" data-ss-ch="${ch}">${esc(CHANNEL_LABEL[ch])}</button>`).join("")}
-        </div>
-        <p class="field-hint" id="ss-hint">${esc(whereFromLine(selectedCh))} · ${esc(zoneLabel(tz))}</p>
-      </div>
-      <div class="modal-actions">
-        <button class="btn btn-secondary btn-sm" type="button" data-modal-close>Cancel</button>
-        <button class="btn btn-primary btn-sm" type="button" id="ss-confirm">Confirm schedule</button>
-      </div>`, { onClose: onCancel });
+    let dayChoice = "tomorrow";
+    let timeChoice = "morning";
+    let customYmd = nowWall.ymd;
+    let customHm = "09:00";
 
-    const setPreset = (key) => {
-      const now = new Date();
-      let target = new Date(now.getTime() + 3600000);
-      if (key === "15m") target = new Date(now.getTime() + 15 * 60000);
-      if (key === "1h") target = new Date(now.getTime() + 60 * 60000);
-      if (key === "tmrw") { target = addDays(startOfDay(now), 1); target.setHours(9, 0, 0, 0); }
-      if (key === "3d") { target = addDays(startOfDay(now), 3); target.setHours(9, 0, 0, 0); }
-      document.getElementById("ss-date").value = localDateInputValue(target);
-      document.getElementById("ss-time").value = localTimeInputValue(target);
+    if (message.scheduled_for) {
+      const ex = wallPartsInTz(tz, message.scheduled_for);
+      dayChoice = "custom";
+      customYmd = ex.ymd;
+      timeChoice = "custom";
+      customHm = ex.hm;
+    }
+
+    const activeYmd = () => dayChoice === "today" ? nowWall.ymd : dayChoice === "tomorrow" ? tmrwWall.ymd : customYmd;
+    const activeHm = () => timeChoice === "morning" ? [9, 0] : timeChoice === "evening" ? [18, 0] : customHm.split(":").map((n) => parseInt(n, 10) || 0);
+    const currentInstant = () => {
+      const [hh, mm] = activeHm();
+      return buildInstantInTz(tz, activeYmd(), hh, mm);
+    };
+    const quickPast = (h) => dayChoice === "today" && buildInstantInTz(tz, nowWall.ymd, h, 0).getTime() <= Date.now();
+
+    const draw = () => {
+      const inst = currentInstant();
+      const isPast = inst.getTime() <= Date.now();
+      return `${modalHeader("Schedule message")}
+        <div class="field">
+          <span class="field-label">Channel</span>
+          <div class="channel-grid" id="ss-channels">
+            ${channels.map((ch) => `<button class="channel-pill ${selectedCh === ch ? "selected" : ""}" type="button" data-ss-ch="${ch}">${esc(CHANNEL_LABEL[ch])}</button>`).join("")}
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Day</span>
+          <div class="sched-option-row" id="ss-day">
+            <button class="sched-opt ${dayChoice === "today" ? "selected" : ""}" type="button" data-ss-day="today">Today</button>
+            <button class="sched-opt ${dayChoice === "tomorrow" ? "selected" : ""}" type="button" data-ss-day="tomorrow">Tomorrow</button>
+            <button class="sched-opt ${dayChoice === "custom" ? "selected" : ""}" type="button" data-ss-day="custom">Pick date</button>
+          </div>
+          ${dayChoice === "custom" ? `<input id="ss-date" type="date" class="input" style="margin-top:8px" min="${nowWall.ymd}" value="${esc(customYmd)}">` : ""}
+        </div>
+
+        <div class="field">
+          <span class="field-label">Time</span>
+          <div class="sched-option-row" id="ss-time">
+            <button class="sched-opt ${timeChoice === "morning" ? "selected" : ""}" type="button" data-ss-time="morning" ${quickPast(9) ? "disabled" : ""}>9:00 AM</button>
+            <button class="sched-opt ${timeChoice === "evening" ? "selected" : ""}" type="button" data-ss-time="evening" ${quickPast(18) ? "disabled" : ""}>6:00 PM</button>
+            <button class="sched-opt ${timeChoice === "custom" ? "selected" : ""}" type="button" data-ss-time="custom">Custom</button>
+          </div>
+          ${timeChoice === "custom" ? `<input id="ss-clock" type="time" class="input" style="margin-top:8px" value="${esc(customHm)}">` : ""}
+          <p class="field-hint">Times are in the contact's timezone: ${esc(tz)} (${esc(zoneLabel(tz, inst))})</p>
+          ${isPast ? `<p class="field-error">That time has passed. Pick a time in the future.</p>` : ""}
+        </div>
+
+        <div class="field">
+          <span class="field-label">At that time</span>
+          <div class="sched-note-card">We'll remind you. One tap opens your ${esc(CHANNEL_LABEL[selectedCh])} with the message filled in, and you tap Send there.</div>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-primary btn-full" type="button" id="ss-confirm" ${isPast ? "disabled" : ""}>Set reminder · ${esc(describeWhen(inst.toISOString(), tz))}</button>
+        </div>`;
     };
 
-    document.getElementById("ss-presets")?.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-preset]");
-      if (b) setPreset(b.dataset.preset);
-    });
-    document.getElementById("ss-channels")?.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-ss-ch]");
-      if (!b) return;
-      selectedCh = b.dataset.ssCh;
-      document.querySelectorAll("[data-ss-ch]").forEach((el) => el.classList.toggle("selected-blue", el === b));
-      const hint = document.getElementById("ss-hint");
-      if (hint) hint.textContent = `${whereFromLine(selectedCh)} · ${zoneLabel(tz)}`;
-    });
-    document.getElementById("ss-confirm")?.addEventListener("click", async () => {
-      const dStr = document.getElementById("ss-date").value;
-      const tStr = document.getElementById("ss-time").value || "09:00";
-      const when = new Date(`${dStr}T${tStr}:00`);
-      if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now() - 1000) {
-        toast("Choose a future date and time.", "warning");
-        return;
-      }
-      const btn = document.getElementById("ss-confirm");
-      btn.disabled = true;
-      try {
-        const updated = await api(`/messages/${message.id}/`, {
-          method: "PATCH",
-          body: JSON.stringify({
-            status: "approved",
-            channel: channelToApi(selectedCh),
-            ...delayPayload(when),
-          }),
-        });
-        const idx = state.drafts.findIndex((x) => x.id === updated.id);
-        if (idx >= 0) state.drafts[idx] = updated;
-        else state.drafts.unshift(updated);
-        if (state.activeDraft?.id === updated.id) state.activeDraft = updated;
-        closeModal({ triggerCallback: false });
-        toast(`Scheduled for ${describeWhen(updated.scheduled_for || when)}`, "success");
-        syncNavChrome();
-        if (onScheduled) onScheduled(updated);
-        else renderCurrentView();
-      } catch (err) {
-        toast(err.message, "error");
-        btn.disabled = false;
-      }
-    });
+    openModal(draw(), { onClose: onCancel });
+    const redraw = () => {
+      const panel = document.getElementById("modal-panel");
+      if (!panel) return;
+      panel.innerHTML = draw();
+      wire();
+    };
+    const wire = () => {
+      document.getElementById("ss-channels")?.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-ss-ch]");
+        if (!b) return;
+        selectedCh = b.dataset.ssCh;
+        redraw();
+      });
+      document.getElementById("ss-day")?.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-ss-day]");
+        if (!b) return;
+        dayChoice = b.dataset.ssDay;
+        if (dayChoice === "today" && timeChoice === "morning" && quickPast(9)) {
+          timeChoice = quickPast(18) ? "custom" : "evening";
+        }
+        redraw();
+      });
+      document.getElementById("ss-time")?.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-ss-time]");
+        if (!b || b.disabled) return;
+        timeChoice = b.dataset.ssTime;
+        redraw();
+      });
+      document.getElementById("ss-date")?.addEventListener("change", (e) => {
+        if (e.target.value) { customYmd = e.target.value; redraw(); }
+      });
+      document.getElementById("ss-clock")?.addEventListener("change", (e) => {
+        if (e.target.value) { customHm = e.target.value; redraw(); }
+      });
+      document.getElementById("ss-confirm")?.addEventListener("click", async (e) => {
+        const inst = currentInstant();
+        if (inst.getTime() <= Date.now()) {
+          toast("That time has passed. Pick a time in the future.", "warning");
+          return;
+        }
+        e.currentTarget.disabled = true;
+        try {
+          const updated = await api(`/messages/${message.id}/`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              status: "approved",
+              channel: channelToApi(selectedCh),
+              ...delayPayload(inst),
+            }),
+          });
+          const idx = state.drafts.findIndex((x) => x.id === updated.id);
+          if (idx >= 0) state.drafts[idx] = updated;
+          else state.drafts.unshift(updated);
+          if (state.activeDraft?.id === updated.id) state.activeDraft = updated;
+          closeModal({ triggerCallback: false });
+          toast(`Scheduled for ${describeWhen(updated.scheduled_for || inst.toISOString(), tz).toLowerCase()}`, "success");
+          syncNavChrome();
+          if (onScheduled) onScheduled(updated);
+          else renderCurrentView();
+        } catch (err) {
+          toast(err.message, "error");
+          e.currentTarget.disabled = false;
+        }
+      });
+    };
+    wire();
   }
 
-  /* ---- Sent Check Sheet ("Did you send it?") ---- */
+  /* ---- Sent Check Sheet (M09 — exact mobile copy) ---- */
   function openSentCheckSheet({ draftId, contact, channel, body, subject, deepLink }) {
     const chLabel = CHANNEL_LABEL[channel] || "app";
     const recipient = recipientForChannel(contact, channel);
     openModal(`
-      ${modalHeader(`Did you send it to ${firstNameOf(contact?.name || "")}?`, `We opened ${chLabel} for you. Confirm only after you hit Send.`)}
+      ${modalHeader("Did you send it?", `Opening ${chLabel} doesn't send the message to ${contact?.name || "them"}. MyOneZ logs it as sent only when you say yes.`)}
       <div class="copy-block">
         <div class="copy-block-head">
           <span>${esc(chLabel)} · ${esc(recipient || "No handle")}</span>
@@ -2859,9 +3111,9 @@
         <pre>${esc(body)}</pre>
       </div>
       <div class="stack-sm">
-        <button class="btn btn-primary btn-full" type="button" id="sc-yes">${I.checkSm}<span>Yes, I sent it</span></button>
-        <button class="btn btn-secondary btn-full" type="button" id="sc-again">${I.external}<span>Open ${esc(chLabel)} again</span></button>
-        <button class="btn btn-ghost btn-full" type="button" id="sc-not-yet">Not yet — keep the draft</button>
+        <button class="btn btn-primary btn-full" type="button" id="sc-yes">Yes, mark as sent</button>
+        <button class="btn btn-secondary btn-full" type="button" id="sc-not-yet">Not yet — keep the draft</button>
+        <button class="btn btn-secondary btn-full" type="button" id="sc-again">Open ${esc(chLabel)} again</button>
       </div>`);
 
     document.getElementById("sc-copy-msg")?.addEventListener("click", () => void copyText(body, "Message copied"));
@@ -2956,22 +3208,40 @@
     navigate("sent", {}, { replace: true });
   }
 
-  /* ---- Sent Sheet Modal (inspect a sent message) ---- */
+  /* ---- Sent Sheet Modal (exact mobile SentSheet.tsx 6-row Details table) ---- */
   function openSentSheet(message) {
     const c = contactById(message.contact);
+    const name = c?.name || message.contact_info?.name || "Contact";
     const ch = channelFromApi(message.channel || c?.preferred_channel);
+    const rows = [
+      ["Sent to", name],
+      ["Purpose", PURPOSE_LABEL[message.purpose] || "Message"],
+      ["Channel", CHANNEL_LABEL[ch]],
+      ["Tone", cap(toneFromApi(message.tone))],
+      ["Length", cap(message.length || "medium")],
+      ["Sent", formatSentStamp(message.updated_at || message.created_at)],
+    ];
     openModal(`
-      ${modalHeader(`Sent to ${c?.name || "Contact"}`, `${CHANNEL_LABEL[ch]} · ${formatFullDate(message.updated_at || message.created_at)}`)}
-      <div class="copy-block">
-        <div class="copy-block-head">
-          <span>${esc(PURPOSE_LABEL[message.purpose] || "Message")}</span>
-          <button class="inline-link" type="button" id="sentsh-copy">Copy</button>
+      ${modalHeader("Sent message")}
+      <div class="stack-sm">
+        <span class="field-label">Message</span>
+        <div class="copy-block">
+          <div class="copy-block-head">
+            <span></span>
+            <button class="inline-link" type="button" id="sentsh-copy">Copy</button>
+          </div>
+          <pre style="margin-top:0">${esc(message.body)}</pre>
         </div>
-        <pre>${esc(message.body)}</pre>
+      </div>
+      <div class="stack-sm">
+        <span class="field-label">Details</span>
+        <div class="card">
+          ${rows.map(([lbl, val], idx) => `${idx > 0 ? `<div class="list-divider-full"></div>` : ""}
+            <div class="info-row"><span class="info-label">${esc(lbl)}</span><span class="info-value">${esc(val)}</span></div>`).join("")}
+        </div>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-secondary btn-sm" type="button" data-modal-close>Close</button>
-        <button class="btn btn-primary btn-sm" type="button" id="sentsh-resched">Reschedule</button>
+        <button class="btn btn-primary btn-full" type="button" id="sentsh-resched">Reschedule</button>
       </div>`);
     document.getElementById("sentsh-copy")?.addEventListener("click", () => void copyText(message.body, "Message copied"));
     document.getElementById("sentsh-resched")?.addEventListener("click", () => {
@@ -3012,215 +3282,486 @@
     }
   }
 
-  /* ---- Add / Edit Contact Modal ---- */
+  /* ---- Add / Edit Contact Modal (1:1 parity with ContactForm.tsx) ---- */
   function openContactModal(existing = null, { onSaved = null } = {}) {
     const isEdit = Boolean(existing);
-    const chosenTagIds = new Set((existing?.tags || []).map((t) => String(t.id)));
-    const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    const tzVal = existing?.timezone || browserTz;
-    const defCh = existing ? (existing.preferred_channel ? channelFromApi(existing.preferred_channel) : "") : (state.settings.defaultChannel || "whatsapp");
+    const nameParts = String(existing?.name || "").trim().split(/\s+/).filter(Boolean);
+    const sched = existing?.schedule;
+    const initFreq = sched
+      ? sched.mode === "randomized"
+        ? { mode: "randomized", days: Math.round((sched.interval_min_days + sched.interval_max_days) / 2), jitter: Math.round((sched.interval_max_days - sched.interval_min_days) / 2) }
+        : { mode: "fixed", days: sched.interval_min_days, jitter: 0 }
+      : { ...state.settings.defaultFrequency };
+    const vals = {
+      firstName: nameParts[0] || "",
+      lastName: nameParts.slice(1).join(" "),
+      relationship: existing?.relationship || "friend",
+      tags: (existing?.tags || []).map((t) => t.name).join(", "),
+      phone: existing?.phone || "",
+      whatsappSame: !existing || !existing.whatsapp || existing.whatsapp === existing.phone,
+      whatsapp: existing && existing.whatsapp && existing.whatsapp !== existing.phone ? existing.whatsapp : "",
+      telegram: existing?.telegram || "",
+      messenger: existing?.messenger || "",
+      email: existing?.email || "",
+      channel: existing ? (existing.preferred_channel ? channelFromApi(existing.preferred_channel) : "none") : (state.settings.defaultChannel || "whatsapp"),
+      frequency: initFreq,
+      lastContact: existing?.last_contacted_at ? localDateInputValue(new Date(existing.last_contacted_at)) : "",
+      birthday: existing?.birthday || "",
+      timezone: existing?.timezone || TZ_OPTIONS[0].id,
+      memoryCategory: "preference",
+      memoryText: "",
+      tone: state.settings.defaultTone || "warm",
+    };
+    const initialSnap = JSON.stringify(vals);
+    let pickedFile = null;
+    let attempted = false;
+    let dirtyCheckBypass = false;
 
-    openModal(`
-      ${modalHeader(isEdit ? "Edit contact" : "Add contact", isEdit ? "Keep their details up to date." : "Add someone you want to stay in touch with.")}
-      <form id="contact-modal-form" class="stack-md">
-        <div style="display:flex;align-items:center;gap:14px">
-          <span id="cm-photo-preview">${avatarHTML(existing?.name || "+", existing?.photo || null, "lg")}</span>
-          <div>
-            <label class="btn btn-secondary btn-xs" style="position:relative;overflow:hidden;cursor:pointer">
-              <span>${existing?.photo ? "Change photo" : "Add photo"}</span>
-              <input id="cm-photo-input" type="file" accept="image/jpeg,image/png,image/webp" style="position:absolute;inset:0;opacity:0;cursor:pointer">
-            </label>
-            <p class="field-hint" style="margin-top:4px">JPEG, PNG, or WebP (max 5 MB)</p>
+    const previewText = () => {
+      if (validateFrequency(vals.frequency)) return null;
+      const base = vals.lastContact ? new Date(`${vals.lastContact}T00:00:00`) : new Date();
+      const { mode, days, jitter } = vals.frequency;
+      const lo = addDays(base, mode === "fixed" ? days : Math.max(1, days - jitter));
+      const hi = addDays(base, mode === "fixed" ? days : days + jitter);
+      if (lo.toDateString() === hi.toDateString()) return formatFullDate(lo.toISOString());
+      if (lo.getMonth() === hi.getMonth() && lo.getFullYear() === hi.getFullYear()) return `Between ${lo.getDate()} and ${formatFullDate(hi.toISOString())}`;
+      return `Between ${formatFullDate(lo.toISOString())} and ${formatFullDate(hi.toISOString())}`;
+    };
+
+    const formErrors = () => {
+      const errs = {};
+      if (!vals.firstName.trim()) errs.firstName = "First name is required.";
+      const hasWa = vals.whatsappSame ? vals.phone.trim().length > 0 : vals.whatsapp.trim().length > 0;
+      if (!vals.phone.trim() && !hasWa && !vals.telegram.trim() && !vals.email.trim() && !vals.messenger.trim()) {
+        errs.contact = "Add at least one way to reach them.";
+      }
+      if (vals.email.trim() && !isValidEmail(vals.email)) errs.email = "Enter a valid email address.";
+      if (vals.messenger.trim() && !parseMessengerHandle(vals.messenger)) {
+        errs.messenger = "Use the Messenger username (rafiq.ahmed.10) or their profile link.";
+      }
+      if (vals.channel === "telegram" && !vals.telegram.trim()) errs.channel = "Add a Telegram username to use Telegram.";
+      if (vals.channel === "whatsapp" && !hasWa) errs.channel = "Add a WhatsApp number to use WhatsApp.";
+      if (vals.channel === "sms" && !vals.phone.trim()) errs.channel = "Add a phone number to use SMS.";
+      if (vals.channel === "email" && !vals.email.trim()) errs.channel = "Add an email address to use Gmail.";
+      if (vals.channel === "messenger" && !vals.messenger.trim()) errs.channel = "Add a Messenger username to use Messenger.";
+      const fe = validateFrequency(vals.frequency);
+      if (fe) errs.frequency = fe;
+      return errs;
+    };
+
+    const channelOpts = [
+      { value: "none", label: "Not set" },
+      { value: "whatsapp", label: "WhatsApp" },
+      { value: "email", label: "Gmail" },
+      { value: "telegram", label: "Telegram" },
+      { value: "messenger", label: "Messenger" },
+      { value: "sms", label: "SMS" },
+    ];
+    const tzChoices = TZ_OPTIONS.some((t) => t.id === vals.timezone)
+      ? TZ_OPTIONS
+      : [{ id: vals.timezone, label: timezoneDisplayLabel(vals.timezone) }, ...TZ_OPTIONS];
+
+    const render = () => {
+      const shown = attempted ? formErrors() : {};
+      const pv = previewText();
+      const rand = vals.frequency.mode === "randomized";
+      const minD = Math.max(1, vals.frequency.days - vals.frequency.jitter);
+      const maxD = vals.frequency.days + vals.frequency.jitter;
+      return `${modalHeader(isEdit ? "Edit contact" : "New contact", isEdit ? "Keep their details up to date." : "")}
+      <form id="contact-modal-form" class="stack-md" novalidate>
+        <div class="form-section">
+          <div style="display:flex;align-items:center;gap:14px">
+            <span id="cm-photo-preview">${avatarHTML(`${vals.firstName} ${vals.lastName}`.trim() || "+", pickedFile ? URL.createObjectURL(pickedFile) : (existing?.photo || null), "lg")}</span>
+            <div>
+              <label class="btn btn-secondary btn-xs" style="position:relative;overflow:hidden;cursor:pointer">
+                <span>${pickedFile || existing?.photo ? "Change photo" : "Add photo"}</span>
+                <input id="cm-photo-input" type="file" accept="image/jpeg,image/png,image/webp" style="position:absolute;inset:0;opacity:0;cursor:pointer">
+              </label>
+              <p class="field-hint" style="margin-top:4px">JPEG, PNG, or WebP (max 5 MB)</p>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="field">
+              <label class="field-label" for="cm-first">First name *</label>
+              <input id="cm-first" class="input ${shown.firstName ? "error" : ""}" value="${esc(vals.firstName)}" placeholder="Maya" autofocus>
+              ${shown.firstName ? `<p class="field-error">${esc(shown.firstName)}</p>` : ""}
+            </div>
+            <div class="field">
+              <label class="field-label" for="cm-last">Last name</label>
+              <input id="cm-last" class="input" value="${esc(vals.lastName)}" placeholder="Chen">
+            </div>
           </div>
         </div>
 
-        <div class="field">
-          <label class="field-label" for="cm-name">Name *</label>
-          <input id="cm-name" name="name" class="input" placeholder="Full name" value="${esc(existing?.name || "")}" required autofocus>
-        </div>
-
-        <div class="form-grid-2">
-          <div class="field">
-            <label class="field-label" for="cm-rel">Relationship</label>
-            <select id="cm-rel" name="relationship" class="select">
-              ${Object.entries(RELATIONSHIP_LABEL).map(([v, l]) => `<option value="${v}" ${(existing?.relationship || "friend") === v ? "selected" : ""}>${l}</option>`).join("")}
-            </select>
+        <div class="form-section">
+          <h3 class="form-section-title">Who are they to you?</h3>
+          <div class="chips-wrap" id="cm-rels">
+            ${RELATIONSHIP_ORDER.map((r) => `<button class="chip ${vals.relationship === r ? "selected" : ""}" type="button" data-cm-rel="${r}">${RELATIONSHIP_LABEL[r]}</button>`).join("")}
           </div>
           <div class="field">
-            <label class="field-label" for="cm-ch">Preferred channel</label>
-            <select id="cm-ch" name="preferred_channel" class="select">
-              <option value="" ${defCh === "" ? "selected" : ""}>Not set</option>
-              <option value="whatsapp" ${defCh === "whatsapp" ? "selected" : ""}>WhatsApp</option>
-              <option value="telegram" ${defCh === "telegram" ? "selected" : ""}>Telegram</option>
-              <option value="sms" ${defCh === "sms" ? "selected" : ""}>SMS (Phone)</option>
-              <option value="email" ${defCh === "email" ? "selected" : ""}>Gmail (Email)</option>
-              <option value="messenger" ${defCh === "messenger" ? "selected" : ""}>Messenger</option>
-            </select>
+            <label class="field-label" for="cm-tags-input">Tags</label>
+            <input id="cm-tags-input" class="input" placeholder="Inner circle, Family" value="${esc(vals.tags)}">
+            ${state.tags.length ? `<div class="chips-wrap" style="margin-top:4px">${state.tags.map((t) => `<button class="chip" style="min-height:30px;font-size:12px;padding:0 10px" type="button" data-cm-addtag="${esc(t.name)}">+ ${esc(t.name)}</button>`).join("")}</div>` : ""}
           </div>
         </div>
 
-        <div class="form-grid-2">
+        <div class="form-section">
+          <h3 class="form-section-title">How to reach them</h3>
+          <p class="form-section-sub">Add at least one</p>
           <div class="field">
-            <label class="field-label" for="cm-whatsapp">WhatsApp</label>
-            <input id="cm-whatsapp" name="whatsapp" class="input" placeholder="+14155552671" value="${esc(existing?.whatsapp || "")}">
+            <label class="field-label" for="cm-phone">Phone</label>
+            <input id="cm-phone" class="input" placeholder="+8801712000000" value="${esc(vals.phone)}">
+          </div>
+          <div class="toggle-row" style="padding:4px 0">
+            <div>
+              <div style="font-size:14px;font-weight:600">WhatsApp on the same number</div>
+              <div class="field-hint">Turn off to add a different one</div>
+            </div>
+            <button class="switch ${vals.whatsappSame ? "on" : ""}" type="button" role="switch" aria-checked="${vals.whatsappSame}" id="cm-wa-same"><span class="switch-knob"></span></button>
+          </div>
+          ${!vals.whatsappSame ? `<div class="field">
+            <label class="field-label" for="cm-whatsapp">WhatsApp number</label>
+            <input id="cm-whatsapp" class="input" placeholder="+8801712000000" value="${esc(vals.whatsapp)}">
+          </div>` : ""}
+          <div class="field">
+            <label class="field-label" for="cm-telegram">Telegram username</label>
+            <input id="cm-telegram" class="input" placeholder="@username or +8801712000000" value="${esc(vals.telegram)}">
           </div>
           <div class="field">
-            <label class="field-label" for="cm-phone">Phone / SMS</label>
-            <input id="cm-phone" name="phone" class="input" placeholder="+14155552671" value="${esc(existing?.phone || "")}">
+            <label class="field-label" for="cm-messenger">Messenger username or profile link</label>
+            <input id="cm-messenger" class="input ${shown.messenger ? "error" : ""}" placeholder="rafiq.ahmed.10" value="${esc(vals.messenger)}">
+            ${shown.messenger ? `<p class="field-error">${esc(shown.messenger)}</p>` : ""}
           </div>
-          <div class="field">
-            <label class="field-label" for="cm-telegram">Telegram</label>
-            <input id="cm-telegram" name="telegram" class="input" placeholder="@username or +14155552671" value="${esc(existing?.telegram || "")}">
-          </div>
+          <details class="tutorial-details">
+            <summary>How to find a Messenger username</summary>
+            <ol class="tutorial-grid">
+              <li class="tutorial-step"><div class="phone-shot"><div class="shot-bar"></div><p class="shot-name">Rafiq Ahmed</p><p class="shot-line">Hey, are you free?</p></div><span>1. Open the Messenger chat with them.</span></li>
+              <li class="tutorial-step"><div class="phone-shot"><div class="shot-bar"></div><p class="shot-name shot-tap">Rafiq Ahmed</p><p class="shot-line">Tap the name at the top.</p></div><span>2. Tap their name at the top of the chat.</span></li>
+              <li class="tutorial-step"><div class="phone-shot"><div class="shot-bar"></div><p class="shot-name">Rafiq Ahmed</p><p class="shot-user">rafiq.ahmed.10</p></div><span>3. Look under their profile for the username.</span></li>
+              <li class="tutorial-step"><div class="phone-shot"><div class="shot-bar"></div><p class="shot-line">m.me/rafiq.ahmed.10</p></div><span>4. Or paste their Facebook profile link. Both work.</span></li>
+            </ol>
+          </details>
           <div class="field">
             <label class="field-label" for="cm-email">Email</label>
-            <input id="cm-email" name="email" type="email" class="input" placeholder="name@example.com" value="${esc(existing?.email || "")}">
+            <input id="cm-email" type="email" class="input ${shown.email ? "error" : ""}" placeholder="name@example.com" value="${esc(vals.email)}">
+            ${shown.email ? `<p class="field-error">${esc(shown.email)}</p>` : ""}
+          </div>
+          ${shown.contact ? `<p class="field-error">${esc(shown.contact)}</p>` : ""}
+          <div class="field">
+            <span class="field-label">Usually message them on</span>
+            <div class="channel-grid" id="cm-channels">
+              ${channelOpts.map((o) => `<button class="channel-pill ${vals.channel === o.value ? "selected" : ""}" type="button" data-cm-ch="${o.value}">${o.label}</button>`).join("")}
+            </div>
+            ${shown.channel ? `<p class="field-error">${esc(shown.channel)}</p>` : ""}
+            ${vals.channel === "telegram" ? `<div class="banner banner-info" style="margin-top:4px">${I.info}<span>For Telegram, ${esc(vals.firstName.trim() || "they")} must tap Start on your MyOneZ bot once. We'll give you an invite link to share.</span></div>` : ""}
           </div>
         </div>
 
-        <div class="field">
-          <label class="field-label" for="cm-messenger">Messenger username or link</label>
-          <input id="cm-messenger" name="messenger" class="input" placeholder="rafiq.ahmed.10 or m.me/rafiq.ahmed.10" value="${esc(existing?.messenger || "")}">
+        <div class="form-section">
+          <h3 class="form-section-title">How often to check in</h3>
+          <p class="form-section-sub">MyOneZ prepares a draft when it's time</p>
+          <div class="segment" id="cm-freq-mode">
+            <button class="seg-btn ${!rand ? "active" : ""}" type="button" data-cm-fmode="fixed">Fixed</button>
+            <button class="seg-btn ${rand ? "active" : ""}" type="button" data-cm-fmode="randomized">Randomized</button>
+          </div>
+          <div class="form-grid-2">
+            <div class="field ${!rand ? "span-2" : ""}">
+              <label class="field-label" for="cm-freq-days">${rand ? "About every" : "Every"}</label>
+              <div class="freq-unit-wrap ${shown.frequency ? "error" : ""}">
+                <input id="cm-freq-days" type="number" min="1" max="365" value="${vals.frequency.days || ""}">
+                <span class="freq-unit">days</span>
+              </div>
+            </div>
+            ${rand ? `<div class="field">
+              <label class="field-label" for="cm-freq-jitter">Give or take</label>
+              <div class="freq-unit-wrap ${shown.frequency ? "error" : ""}">
+                <span class="freq-unit">±</span>
+                <input id="cm-freq-jitter" type="number" min="0" max="364" value="${vals.frequency.jitter}">
+                <span class="freq-unit">days</span>
+              </div>
+            </div>` : ""}
+          </div>
+          ${shown.frequency ? `<p class="field-error">${esc(shown.frequency)}</p>` : `<p class="field-hint">${rand ? `Each check-in lands ${minD}–${maxD} days after the last one, so it never looks automated.` : `A check-in is prepared exactly ${vals.frequency.days || 0} days after the last one.`}</p>`}
+          ${!isEdit ? `<div class="field">
+            <label class="field-label" for="cm-last">Last time you talked</label>
+            <input id="cm-last" type="date" class="input" max="${localDateInputValue(new Date())}" value="${esc(vals.lastContact)}">
+            <p class="field-hint">Not sure? Leave it empty and we'll start from today.</p>
+          </div>` : ""}
+          ${pv ? `<div class="checkin-preview">${I.calendar}<div><div class="checkin-preview-label">First check-in</div><div class="checkin-preview-value">${esc(pv)}</div><div class="checkin-preview-note">If that date has already passed, the first draft is ready today.</div></div></div>` : ""}
         </div>
 
-        <details class="tutorial-details">
-          <summary>How to find a Messenger username</summary>
-          <ol class="tutorial-grid">
-            <li class="tutorial-step"><div class="phone-shot"><div class="shot-bar"></div><p class="shot-name">Rafiq Ahmed</p><p class="shot-line">Hey, are you free?</p></div><span>1. Open their chat in Messenger.</span></li>
-            <li class="tutorial-step"><div class="phone-shot"><div class="shot-bar"></div><p class="shot-name shot-tap">Rafiq Ahmed</p><p class="shot-line">Tap the name at the top.</p></div><span>2. Tap their name to open the profile.</span></li>
-            <li class="tutorial-step"><div class="phone-shot"><div class="shot-bar"></div><p class="shot-name">Rafiq Ahmed</p><p class="shot-user">rafiq.ahmed.10</p></div><span>3. Copy the username shown underneath.</span></li>
-            <li class="tutorial-step"><div class="phone-shot"><div class="shot-bar"></div><p class="shot-line">m.me/rafiq.ahmed.10</p></div><span>4. Or paste their m.me / facebook.com link.</span></li>
-          </ol>
-        </details>
-
-        <div class="form-grid-2">
+        <div class="form-section">
+          <h3 class="form-section-title">More about them</h3>
           <div class="field">
             <label class="field-label" for="cm-birthday">Birthday</label>
-            <input id="cm-birthday" name="birthday" type="date" class="input" value="${esc(existing?.birthday || "")}">
+            <input id="cm-birthday" type="date" class="input" value="${esc(vals.birthday)}">
           </div>
           <div class="field">
-            <label class="field-label" for="cm-tz">Timezone</label>
-            <input id="cm-tz" name="timezone" list="tz-list" class="input" value="${esc(tzVal)}">
-            <datalist id="tz-list">${COMMON_TIMEZONES.map((z) => `<option value="${z}"></option>`).join("")}</datalist>
+            <span class="field-label">Their timezone</span>
+            <div class="chips-scroll" id="cm-tzs">
+              ${tzChoices.map((tz) => `<button class="chip ${vals.timezone === tz.id ? "selected" : ""}" style="min-height:34px;font-size:12.5px" type="button" data-cm-tz="${esc(tz.id)}">${esc(tz.label)}</button>`).join("")}
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label">Something to remember · optional</span>
+            <div class="chips-scroll" id="cm-memcats">
+              ${["preference", "interest", "shared_experience", "life_event"].map((k) => `<button class="chip ${vals.memoryCategory === k ? "selected" : ""}" style="min-height:34px;font-size:12.5px" type="button" data-cm-mcat="${k}">${esc(MEMORY_CAT_META[k].title)}</button>`).join("")}
+            </div>
+            <textarea id="cm-memtext" class="textarea" style="min-height:74px" placeholder="e.g. Reviewed my pitch deck in July">${esc(vals.memoryText)}</textarea>
           </div>
         </div>
 
-        <div class="field">
-          <span class="field-label">Tags</span>
-          <div class="chips-wrap" id="cm-tags">
-            ${state.tags.map((t) => `<button class="chip ${chosenTagIds.has(String(t.id)) ? "selected-blue" : ""}" style="min-height:34px;font-size:12.5px" type="button" data-cm-tag="${esc(t.id)}">${esc(t.name)}</button>`).join("")}
-            <button class="chip" style="min-height:34px;font-size:12.5px;border-style:dashed" type="button" id="cm-new-tag-btn">+ New tag</button>
-          </div>
-          <div id="cm-new-tag-row" class="hidden" style="display:flex;gap:8px;margin-top:6px">
-            <input id="cm-new-tag-input" class="input" style="height:40px" placeholder="Tag name">
-            <button class="btn btn-secondary btn-xs" type="button" id="cm-new-tag-save">Add</button>
+        <div class="form-section">
+          <h3 class="form-section-title">Messages</h3>
+          <span class="field-label">Tone</span>
+          <div class="chips-wrap" id="cm-tones">
+            ${DEFAULT_TONE_OPTIONS.map((t) => `<button class="chip ${vals.tone === t.value ? "selected" : ""}" type="button" data-cm-tone="${t.value}">${t.label}</button>`).join("")}
           </div>
         </div>
+
+        ${isEdit ? `<button class="btn btn-danger-outline btn-full" type="button" id="cm-delete">${I.trash}<span>Delete contact</span></button>` : ""}
 
         <div class="modal-actions">
           <button class="btn btn-secondary btn-sm" type="button" data-modal-close>Cancel</button>
-          <button class="btn btn-primary btn-sm" type="submit" id="cm-submit">${isEdit ? "Save changes" : "Save contact"}</button>
+          <button class="btn btn-primary btn-sm" type="submit" id="cm-submit">Save</button>
         </div>
-      </form>`, { size: "lg" });
+      </form>`;
+    };
 
-    let pickedFile = null;
-    document.getElementById("cm-photo-input")?.addEventListener("change", (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      pickedFile = f;
-      const url = URL.createObjectURL(f);
-      const pv = document.getElementById("cm-photo-preview");
-      if (pv) pv.innerHTML = avatarHTML("", url, "lg");
-    });
-
-    document.getElementById("cm-tags")?.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-cm-tag]");
-      if (!btn) return;
-      const id = btn.dataset.cmTag;
-      if (chosenTagIds.has(id)) chosenTagIds.delete(id);
-      else chosenTagIds.add(id);
-      btn.classList.toggle("selected-blue", chosenTagIds.has(id));
-    });
-
-    document.getElementById("cm-new-tag-btn")?.addEventListener("click", () => {
-      document.getElementById("cm-new-tag-row")?.classList.remove("hidden");
-      document.getElementById("cm-new-tag-input")?.focus();
-    });
-
-    document.getElementById("cm-new-tag-save")?.addEventListener("click", async () => {
-      const inp = document.getElementById("cm-new-tag-input");
-      const name = inp?.value.trim();
-      if (!name) return;
-      try {
-        const tag = await api("/tags/", { method: "POST", body: JSON.stringify({ name }) });
-        state.tags.push(tag);
-        chosenTagIds.add(String(tag.id));
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "chip selected-blue";
-        chip.style.cssText = "min-height:34px;font-size:12.5px";
-        chip.dataset.cmTag = tag.id;
-        chip.textContent = tag.name;
-        document.getElementById("cm-new-tag-btn")?.before(chip);
-        inp.value = "";
-        document.getElementById("cm-new-tag-row")?.classList.add("hidden");
-      } catch (err) { toast(err.message, "error"); }
-    });
-
-    document.getElementById("contact-modal-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.currentTarget);
-      const payload = {
-        name: String(fd.get("name") || "").trim(),
-        relationship: String(fd.get("relationship") || "friend"),
-        preferred_channel: channelToApi(String(fd.get("preferred_channel") || "")),
-        whatsapp: String(fd.get("whatsapp") || "").trim(),
-        phone: String(fd.get("phone") || "").trim(),
-        telegram: String(fd.get("telegram") || "").trim(),
-        email: String(fd.get("email") || "").trim(),
-        messenger: String(fd.get("messenger") || "").trim(),
-        birthday: String(fd.get("birthday") || "").trim() || null,
-        timezone: String(fd.get("timezone") || "").trim(),
-        tag_ids: [...chosenTagIds],
-      };
-      if (!payload.name) { toast("Enter a name.", "warning"); return; }
-      if (!payload.whatsapp && !payload.phone && !payload.telegram && !payload.email && !payload.messenger) {
-        toast("Add at least one contact method (WhatsApp, Phone, Telegram, Email, or Messenger).", "warning");
-        return;
+    const ensureTags = async (rawTags) => {
+      const names = [...new Map(rawTags.split(",").map((t) => t.trim()).filter(Boolean).map((t) => [t.toLowerCase(), t])).values()];
+      if (!names.length) return [];
+      const cur = await listAll("/tags/").catch(() => state.tags);
+      const ids = [];
+      for (const name of names) {
+        let found = cur.find((t) => t.name.toLowerCase() === name.toLowerCase());
+        if (!found) {
+          try {
+            found = await api("/tags/", { method: "POST", body: JSON.stringify({ name }) });
+            cur.push(found);
+          } catch {
+            const refreshed = await listAll("/tags/").catch(() => []);
+            found = refreshed.find((t) => t.name.toLowerCase() === name.toLowerCase());
+          }
+        }
+        if (found) ids.push(found.id);
       }
-      const btn = document.getElementById("cm-submit");
-      btn.disabled = true;
-      try {
-        let saved = await api(isEdit ? `/contacts/${existing.id}/` : "/contacts/", {
-          method: isEdit ? "PATCH" : "POST",
-          body: JSON.stringify(payload),
-        });
-        if (pickedFile) {
-          const pfd = new FormData();
-          pfd.append("photo", pickedFile);
-          saved = await api(`/contacts/${saved.id}/`, { method: "PATCH", body: pfd });
-        }
-        // On new contact, create default check-in rhythm from Settings
-        if (!isEdit) {
-          const df = state.settings.defaultFrequency || DEFAULT_SETTINGS.defaultFrequency;
-          const min = df.mode === "fixed" ? df.days : Math.max(1, df.days - (df.jitter || 0));
-          const max = df.mode === "fixed" ? df.days : Math.max(min, df.days + (df.jitter || 0));
-          await api(`/contacts/${saved.id}/schedules/`, {
-            method: "POST",
-            body: JSON.stringify({ mode: df.mode, interval_min_days: min, interval_max_days: max }),
-          }).catch(() => null);
-        }
+      state.tags = cur;
+      return ids;
+    };
+
+    let discardConfirmOpen = false;
+    const beforeCloseContact = () => {
+      if (dirtyCheckBypass || discardConfirmOpen || JSON.stringify(vals) === initialSnap) return true;
+      discardConfirmOpen = true;
+      const overlay = document.createElement("div");
+      overlay.className = "modal-root";
+      overlay.style.zIndex = "55";
+      overlay.innerHTML = `<div class="modal-backdrop"></div>
+        <div class="modal-panel modal-sm" role="alertdialog" aria-modal="true">
+          ${modalHeader("Discard changes?", "You have unsaved changes. They will be lost.")}
+          <div class="modal-actions">
+            <button class="btn btn-secondary btn-sm" type="button" id="dc-keep">Keep editing</button>
+            <button class="btn btn-danger btn-sm" type="button" id="dc-discard">Discard</button>
+          </div>
+        </div>`;
+      document.body.appendChild(overlay);
+      overlay.querySelector("#dc-keep")?.addEventListener("click", () => {
+        discardConfirmOpen = false;
+        overlay.remove();
+      });
+      overlay.querySelector("#dc-discard")?.addEventListener("click", () => {
+        discardConfirmOpen = false;
+        dirtyCheckBypass = true;
+        overlay.remove();
         closeModal({ triggerCallback: false });
-        toast(isEdit ? "Contact updated" : "Contact added", "success");
-        await loadAllData({ silent: true });
-        if (onSaved) onSaved(saved);
-        else if (state.view === "contactDetail" && state.routeParams.id === saved.id) await loadContactDetail(saved.id);
-        else renderCurrentView();
-      } catch (err) {
-        toast(err.message, "error");
-        btn.disabled = false;
-      }
-    });
+      });
+      return false;
+    };
+
+    openModal(render(), { size: "lg", onBeforeClose: beforeCloseContact });
+    const redraw = () => {
+      const panel = document.getElementById("modal-panel");
+      if (!panel) return;
+      const scrollTop = panel.scrollTop;
+      panel.innerHTML = render();
+      panel.scrollTop = scrollTop;
+      wire();
+    };
+    const wire = () => {
+      document.getElementById("cm-photo-input")?.addEventListener("change", (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        pickedFile = f;
+        redraw();
+      });
+      document.getElementById("cm-first")?.addEventListener("input", (e) => { vals.firstName = e.target.value; });
+      document.getElementById("cm-last")?.addEventListener("input", (e) => { vals.lastName = e.target.value; });
+      document.getElementById("cm-tags-input")?.addEventListener("input", (e) => { vals.tags = e.target.value; });
+      document.getElementById("cm-phone")?.addEventListener("input", (e) => { vals.phone = e.target.value; });
+      document.getElementById("cm-whatsapp")?.addEventListener("input", (e) => { vals.whatsapp = e.target.value; });
+      document.getElementById("cm-telegram")?.addEventListener("input", (e) => { vals.telegram = e.target.value; });
+      document.getElementById("cm-messenger")?.addEventListener("input", (e) => { vals.messenger = e.target.value; });
+      document.getElementById("cm-email")?.addEventListener("input", (e) => { vals.email = e.target.value; });
+      document.getElementById("cm-last")?.addEventListener("change", (e) => { vals.lastContact = e.target.value; redraw(); });
+      document.getElementById("cm-birthday")?.addEventListener("change", (e) => { vals.birthday = e.target.value; });
+      document.getElementById("cm-memtext")?.addEventListener("input", (e) => { vals.memoryText = e.target.value; });
+      document.getElementById("cm-freq-days")?.addEventListener("input", (e) => { vals.frequency.days = parseInt(e.target.value || "0", 10) || 0; });
+      document.getElementById("cm-freq-jitter")?.addEventListener("input", (e) => { vals.frequency.jitter = parseInt(e.target.value || "0", 10) || 0; });
+
+      document.getElementById("cm-wa-same")?.addEventListener("click", () => { vals.whatsappSame = !vals.whatsappSame; redraw(); });
+      document.getElementById("cm-rels")?.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-cm-rel]");
+        if (b) { vals.relationship = b.dataset.cmRel; redraw(); }
+      });
+      document.getElementById("cm-channels")?.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-cm-ch]");
+        if (b) { vals.channel = b.dataset.cmCh; redraw(); }
+      });
+      document.getElementById("cm-freq-mode")?.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-cm-fmode]");
+        if (b) { vals.frequency.mode = b.dataset.cmFmode; redraw(); }
+      });
+      document.getElementById("cm-tzs")?.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-cm-tz]");
+        if (b) { vals.timezone = b.dataset.cmTz; redraw(); }
+      });
+      document.getElementById("cm-memcats")?.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-cm-mcat]");
+        if (b) { vals.memoryCategory = b.dataset.cmMcat; redraw(); }
+      });
+      document.getElementById("cm-tones")?.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-cm-tone]");
+        if (b) { vals.tone = b.dataset.cmTone; redraw(); }
+      });
+      document.getElementById("contact-modal-form")?.querySelectorAll("[data-cm-addtag]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const name = btn.dataset.cmAddtag;
+          const parts = vals.tags.split(",").map((t) => t.trim()).filter(Boolean);
+          if (!parts.some((p) => p.toLowerCase() === name.toLowerCase())) {
+            parts.push(name);
+            vals.tags = parts.join(", ");
+            const inp = document.getElementById("cm-tags-input");
+            if (inp) inp.value = vals.tags;
+          }
+        });
+      });
+      document.getElementById("cm-delete")?.addEventListener("click", () => {
+        dirtyCheckBypass = true;
+        closeModal({ triggerCallback: false });
+        confirmDialog({
+          title: "Delete this contact?",
+          message: "Their memories and history will be removed too. This can't be undone.",
+          confirmLabel: "Delete",
+          destructive: true,
+          onConfirm: async () => {
+            try {
+              await api(`/contacts/${existing.id}/?permanent=true`, { method: "DELETE" });
+              state.contacts = state.contacts.filter((x) => x.id !== existing.id);
+              state.drafts = state.drafts.filter((m) => m.contact !== existing.id);
+              toast("Contact deleted", "success");
+              navigate("contacts", {}, { replace: true });
+            } catch (err) { toast(err.message, "error"); }
+          },
+        });
+      });
+
+      document.getElementById("contact-modal-form")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        attempted = true;
+        const errs = formErrors();
+        if (Object.keys(errs).length) {
+          redraw();
+          toast(Object.values(errs)[0], "warning");
+          return;
+        }
+        const btn = document.getElementById("cm-submit");
+        btn.disabled = true;
+        btn.textContent = "Saving…";
+        try {
+          const tagIds = await ensureTags(vals.tags);
+          const phone = vals.phone.trim();
+          const whatsapp = vals.whatsappSame ? phone : vals.whatsapp.trim();
+          const payload = {
+            name: `${vals.firstName.trim()} ${vals.lastName.trim()}`.trim(),
+            relationship: vals.relationship,
+            email: vals.email.trim(),
+            phone,
+            whatsapp,
+            telegram: vals.telegram.trim(),
+            messenger: parseMessengerHandle(vals.messenger) || vals.messenger.trim(),
+            preferred_channel: vals.channel === "none" ? "" : channelToApi(vals.channel),
+            timezone: vals.timezone,
+            birthday: vals.birthday || null,
+            tag_ids: tagIds,
+          };
+          let saved;
+          try {
+            saved = await api(isEdit ? `/contacts/${existing.id}/` : "/contacts/", {
+              method: isEdit ? "PATCH" : "POST",
+              body: JSON.stringify(payload),
+            });
+          } catch (saveErr) {
+            // Fallback without tag_ids if server rejects only tag ids
+            if (tagIds.length && saveErr.status === 400 && saveErr.data && JSON.stringify(saveErr.data).includes("tag_ids")) {
+              delete payload.tag_ids;
+              saved = await api(isEdit ? `/contacts/${existing.id}/` : "/contacts/", {
+                method: isEdit ? "PATCH" : "POST",
+                body: JSON.stringify(payload),
+              });
+            } else throw saveErr;
+          }
+          // Last time you talked goes BEFORE schedule on create so first check-in counts from it
+          if (!isEdit && vals.lastContact) {
+            await api(`/contacts/${saved.id}/interactions/`, {
+              method: "POST",
+              body: JSON.stringify({
+                kind: "custom",
+                notes: "Last time we talked",
+                occurred_at: new Date(`${vals.lastContact}T12:00:00`).toISOString(),
+              }),
+            }).catch(() => null);
+          }
+          const rhythmBody = vals.frequency.mode === "fixed"
+            ? { mode: "fixed", interval_min_days: vals.frequency.days, interval_max_days: vals.frequency.days }
+            : { mode: "randomized", interval_min_days: Math.max(1, vals.frequency.days - vals.frequency.jitter), interval_max_days: Math.max(1, vals.frequency.days - vals.frequency.jitter, vals.frequency.days + vals.frequency.jitter) };
+          if (existing?.schedule) {
+            await api(`/contacts/${saved.id}/schedules/${existing.schedule.id}/`, { method: "PATCH", body: JSON.stringify(rhythmBody) });
+          } else {
+            await api(`/contacts/${saved.id}/schedules/`, { method: "POST", body: JSON.stringify({ ...rhythmBody, status: "active" }) });
+          }
+          if (vals.memoryText.trim()) {
+            await api(`/contacts/${saved.id}/memories/`, {
+              method: "POST",
+              body: JSON.stringify({ content: vals.memoryText.trim(), category: vals.memoryCategory, allow_drafting: true }),
+            });
+          }
+          if (pickedFile) {
+            const pfd = new FormData();
+            pfd.append("photo", pickedFile);
+            saved = await api(`/contacts/${saved.id}/`, { method: "PATCH", body: pfd });
+          }
+          dirtyCheckBypass = true;
+          closeModal({ triggerCallback: false });
+          toast(isEdit ? "Contact updated" : "Contact added", "success");
+          await loadAllData({ silent: true });
+          if (onSaved) onSaved(saved);
+          else if (!isEdit) {
+            state.detailTab = "memories";
+            navigate("contactDetail", { id: saved.id });
+          } else if (state.view === "contactDetail" && state.routeParams.id === saved.id) {
+            await loadContactDetail(saved.id);
+          } else {
+            renderCurrentView();
+          }
+        } catch (err) {
+          toast(err.message, "error");
+          btn.disabled = false;
+          btn.textContent = "Save";
+        }
+      });
+    };
+    wire();
   }
 
   /* ---- Add Memory Modal ---- */
@@ -3354,15 +3895,22 @@
       </div>
       <div class="form-grid-2">
         <div class="field ${mode === "fixed" ? "span-2" : ""}">
-          <label class="field-label" for="rm-days">Every (days)</label>
-          <input id="rm-days" type="number" min="1" max="3650" class="input" value="${days}">
+          <label class="field-label" for="rm-days">${mode === "randomized" ? "About every" : "Every"}</label>
+          <div class="freq-unit-wrap">
+            <input id="rm-days" type="number" min="1" max="365" value="${days}">
+            <span class="freq-unit">days</span>
+          </div>
         </div>
         ${mode === "randomized" ? `<div class="field">
-          <label class="field-label" for="rm-jitter">± Variance (days)</label>
-          <input id="rm-jitter" type="number" min="1" max="180" class="input" value="${jitter}">
+          <label class="field-label" for="rm-jitter">Give or take</label>
+          <div class="freq-unit-wrap">
+            <span class="freq-unit">±</span>
+            <input id="rm-jitter" type="number" min="0" max="364" value="${jitter}">
+            <span class="freq-unit">days</span>
+          </div>
         </div>` : ""}
       </div>
-      <p class="field-hint" id="rm-hint">${mode === "randomized" ? `Check-ins will land between ${Math.max(1, days - jitter)} and ${days + jitter} days so outreach feels natural.` : `Check-ins repeat every ${days} days.`}</p>
+      <p class="field-hint" id="rm-hint">${mode === "randomized" ? `Each check-in lands ${Math.max(1, days - jitter)}–${days + jitter} days after the last one, so it never looks automated.` : `A check-in is prepared exactly ${days} days after the last one.`}</p>
       <div class="modal-actions">
         <button class="btn btn-secondary btn-sm" type="button" data-modal-close>Cancel</button>
         <button class="btn btn-primary btn-sm" type="button" id="rm-save">Save rhythm</button>
@@ -3383,15 +3931,15 @@
         const d = Math.max(1, parseInt(document.getElementById("rm-days")?.value || "30", 10) || 30);
         const j = Math.max(1, parseInt(document.getElementById("rm-jitter")?.value || "5", 10) || 5);
         const h = document.getElementById("rm-hint");
-        if (h) h.textContent = mode === "randomized" ? `Check-ins will land between ${Math.max(1, d - j)} and ${d + j} days so outreach feels natural.` : `Check-ins repeat every ${d} days.`;
+        if (h) h.textContent = mode === "randomized" ? `Each check-in lands ${Math.max(1, d - j)}–${d + j} days after the last one, so it never looks automated.` : `A check-in is prepared exactly ${d} days after the last one.`;
       };
       document.getElementById("rm-days")?.addEventListener("input", updateHint);
       document.getElementById("rm-jitter")?.addEventListener("input", updateHint);
       document.getElementById("rm-save")?.addEventListener("click", async (e) => {
         const d = parseInt(document.getElementById("rm-days")?.value || "", 10);
         const j = mode === "randomized" ? parseInt(document.getElementById("rm-jitter")?.value || "0", 10) : 0;
-        if (!Number.isInteger(d) || d < 1) { toast("Enter at least 1 day.", "warning"); return; }
-        if (mode === "randomized" && (!Number.isInteger(j) || j < 1)) { toast("Enter at least 1 day variance.", "warning"); return; }
+        const err = validateFrequency({ mode, days: d, jitter: j });
+        if (err) { toast(err, "warning"); return; }
         e.currentTarget.disabled = true;
         try {
           await onSave({ mode, days: d, jitter: j });
@@ -3601,7 +4149,7 @@
         try {
           await api(`/contacts/${id}/interactions/`, {
             method: "POST",
-            body: JSON.stringify({ kind: "message", occurred_at: new Date().toISOString() }),
+            body: JSON.stringify({ kind: "custom", notes: "Logged a conversation", occurred_at: new Date().toISOString() }),
           });
           toast("Talk logged · health reset to 100", "success");
           state.detailTab = "history";
@@ -3749,17 +4297,25 @@
         });
         break;
       }
+      case "review-write-own": {
+        if (!state.activeDraft) break;
+        const cid = state.activeDraft.contact;
+        clearAutoSave();
+        navigate("writeOwn", { contactId: cid }, { replace: true });
+        break;
+      }
       case "regenerate-draft": {
         const m = state.activeDraft;
         if (!m) break;
         const run = async () => {
           state.draftWriting = true;
+          state.draftGenFailed = false;
           renderCurrentView();
           try {
             await api(`/messages/${m.id}/`, {
               method: "PATCH",
               body: JSON.stringify({
-                tone: state.draftTone,
+                tone: toneToApi(state.draftTone),
                 length: state.draftLength,
                 custom_instruction: state.draftInstruction,
                 channel: channelToApi(state.draftChannel),
@@ -3768,12 +4324,15 @@
             const updated = await api(`/messages/${m.id}/regenerate/`, { method: "POST", body: JSON.stringify({ include_history: true }) });
             state.activeDraft = updated;
             state.draftBody = updated.body;
+            clearDraftEditCache(updated.id);
             const i = state.drafts.findIndex((x) => x.id === updated.id);
             if (i >= 0) state.drafts[i] = updated;
             state.draftSaveStatus = "saved";
             toast("Draft updated", "success");
-          } catch (err) { toast(err.message, "error"); }
-          finally {
+          } catch (err) {
+            state.draftGenFailed = true;
+            toast(err.message, "error");
+          } finally {
             state.draftWriting = false;
             if (state.view === "reviewDraft") renderCurrentView();
           }
@@ -3924,7 +4483,7 @@
       case "pick-default-tone":
         openModal(`${modalHeader("Default tone", "Starting tone when generating drafts.")}
           <div class="chips-wrap">
-            ${TONE_OPTIONS.map((t) => `<button class="chip ${state.settings.defaultTone === t.value ? "selected-blue" : ""}" type="button" data-pick-def-tone="${t.value}">${t.label}</button>`).join("")}
+            ${DEFAULT_TONE_OPTIONS.map((t) => `<button class="chip ${state.settings.defaultTone === t.value ? "selected-blue" : ""}" type="button" data-pick-def-tone="${t.value}">${t.label}</button>`).join("")}
           </div>`, { size: "sm" });
         document.getElementById("modal-panel")?.querySelectorAll("[data-pick-def-tone]").forEach((b) => {
           b.addEventListener("click", () => {
@@ -4036,7 +4595,9 @@
     if (authAct) {
       const act = authAct.dataset.authAction;
       if (act === "go-signup") { state.authMode = "signup"; renderAuthCard(); }
-      else if (act === "go-login" || act === "back-login") {
+      else if (act === "google-soon") {
+        toast("Coming soon: Google sign-in will be added later. Please use email for now.", "warning");
+      } else if (act === "go-login" || act === "back-login") {
         state.authMode = "login";
         state.otpPending = null;
         state.forgotStep = "email";
@@ -4333,7 +4894,9 @@
         }
       } catch (err) {
         state.authBusy = false;
-        renderAuthCard(err.status === 401 ? "Email or password is wrong." : err.message);
+        const wrapped = err.data?.error?.detail;
+        const wrongCreds = err.status === 401 || (err.status === 400 && wrapped && typeof wrapped === "object" && Boolean(wrapped.non_field_errors));
+        renderAuthCard(wrongCreds ? "Email or password is wrong." : err.message);
       }
       return;
     }
@@ -4458,6 +5021,13 @@
   });
   window.addEventListener("offline", syncOnlineBanner);
   syncOnlineBanner();
+
+  // Refresh data when tab returns to focus (matches mobile useRefreshOnFocus)
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.user && navigator.onLine) {
+      void loadAllData({ silent: true });
+    }
+  });
 
   // Browser back/forward hash sync
   window.addEventListener("popstate", () => {

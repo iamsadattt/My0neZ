@@ -3,320 +3,280 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MyoneZ</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="application-name" content="MyoneZ">
+  <meta name="theme-color" content="#0E2240">
+  <title>MyOneZ — Stay connected, intentionally</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232563EB'/%3E%3Cstop offset='1' stop-color='%231E3A8A'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Cpath d='M19 21H44L20 43H45' stroke='%23fff' stroke-width='6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='19' cy='21' r='6.5' fill='%2360A5FA' stroke='%23fff' stroke-width='3'/%3E%3Ccircle cx='45' cy='43' r='6.5' fill='%2360A5FA' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'app.css' %}?v=22">
-  <script src="{% static 'app.js' %}?v=35" defer></script>
+  <link rel="stylesheet" href="{% static 'app.css' %}?v=40">
+  <script src="{% static 'app.js' %}?v=40" defer></script>
 </head>
 <body>
-  <div id="toast" class="toast" role="status"></div>
+  <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1 1l22 22"></path>
+      <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+      <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+      <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
+      <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+      <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+      <line x1="12" y1="20" x2="12.01" y2="20"></line>
+    </svg>
+    <span>You're offline. Changes that require the server will wait until you reconnect.</span>
+  </div>
 
-  <main id="auth-screen" class="auth-screen">
-    <section class="auth-story">
-      <a class="brand brand-light" href="/"><span class="brand-mark">M</span> MyoneZ</a>
-      <div class="story-copy">
-        <span class="eyebrow">Relationships, remembered</span>
-        <h1>Stay connected. Intentionally.</h1>
-        <p>Remember the details, reconnect at the right time, and write messages that feel genuinely personal.</p>
-      </div>
-      <div class="story-card">
-        <div class="avatar-stack"><span>MC</span><span>AK</span><span>+8</span></div>
-        <p>“A thoughtful message at the right moment can change a relationship.”</p>
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Boot splash -->
+  <div id="boot-splash" class="boot-splash" aria-label="Loading MyOneZ">
+    <div class="boot-logo">
+      <svg width="56" height="56" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="bootTile" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#2563EB"></stop>
+            <stop offset="1" stop-color="#1E3A8A"></stop>
+          </linearGradient>
+        </defs>
+        <rect x="0" y="0" width="64" height="64" rx="18" fill="url(#bootTile)"></rect>
+        <path d="M19 21 H44 L20 43 H45" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"></path>
+        <circle cx="19" cy="21" r="6.5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="3"></circle>
+        <circle cx="45" cy="43" r="6.5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="3"></circle>
+      </svg>
+    </div>
+    <div class="spinner" aria-hidden="true"></div>
+  </div>
+
+  <!-- Auth Screen (Login / Signup / Forgot Password / Verify OTP) -->
+  <main id="auth-screen" class="auth-screen hidden">
+    <section class="auth-hero" aria-label="About MyOneZ">
+      <div class="auth-hero-inner">
+        <a class="brand brand-on-dark" href="#home" aria-label="MyOneZ">
+          <svg class="logo-mark" width="40" height="40" viewBox="0 0 64 64" aria-hidden="true">
+            <defs>
+              <linearGradient id="heroTile" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#2563EB"></stop>
+                <stop offset="1" stop-color="#1E3A8A"></stop>
+              </linearGradient>
+            </defs>
+            <rect x="0" y="0" width="64" height="64" rx="18" fill="url(#heroTile)"></rect>
+            <path d="M19 21 H44 L20 43 H45" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"></path>
+            <circle cx="19" cy="21" r="6.5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="3"></circle>
+            <circle cx="45" cy="43" r="6.5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="3"></circle>
+          </svg>
+          <span class="brand-wordmark">MyOne<span class="brand-z">Z</span></span>
+        </a>
+
+        <div class="hero-network" aria-hidden="true">
+          <svg viewBox="0 0 420 140" class="hero-network-svg" preserveAspectRatio="xMidYMid meet">
+            <g stroke="rgba(199,210,227,0.22)" stroke-width="1.5" stroke-dasharray="4 5">
+              <line x1="48" y1="42" x2="164" y2="24"></line>
+              <line x1="164" y1="24" x2="278" y2="74"></line>
+              <line x1="48" y1="42" x2="132" y2="104"></line>
+              <line x1="132" y1="104" x2="278" y2="74"></line>
+              <line x1="278" y1="74" x2="366" y2="28"></line>
+              <line x1="278" y1="74" x2="352" y2="112"></line>
+            </g>
+            <circle cx="48" cy="42" r="14" fill="#1E3A66" stroke="#C7D2E3" stroke-width="2"></circle>
+            <circle cx="164" cy="24" r="8" fill="#1E3A66" stroke="#C7D2E3" stroke-width="2"></circle>
+            <circle cx="278" cy="74" r="10" fill="#1D4ED8" stroke="#DBEAFE" stroke-width="2"></circle>
+            <circle cx="132" cy="104" r="8" fill="#1E3A66" stroke="#C7D2E3" stroke-width="2"></circle>
+            <circle cx="366" cy="28" r="14" fill="#1D4ED8" stroke="#DBEAFE" stroke-width="2.5"></circle>
+            <circle cx="352" cy="112" r="6" fill="#60A5FA" stroke="#FFFFFF" stroke-width="1.5"></circle>
+          </svg>
+        </div>
+
+        <div class="auth-hero-copy">
+          <h1>Stay connected.<br>Intentionally.</h1>
+          <p>Reminders and ready-to-send messages for the people who matter — private, thoughtful, and always sent by you.</p>
+        </div>
+
+        <div class="auth-story-card">
+          <div class="auth-story-avatars" aria-hidden="true">
+            <span class="mini-av av-tint-0">MC</span>
+            <span class="mini-av av-tint-1">AK</span>
+            <span class="mini-av av-tint-2">TR</span>
+            <span class="mini-av av-more">+8</span>
+          </div>
+          <p>Remember details that matter, see relationship health at a glance, and reach out across WhatsApp, Telegram, Gmail, Messenger, and SMS.</p>
+        </div>
       </div>
     </section>
 
     <section class="auth-panel">
-      <div class="auth-box">
-        <div class="mobile-brand brand"><span class="brand-mark">M</span> MyoneZ</div>
-        <span class="eyebrow accent">Welcome back</span>
-        <h2 id="auth-title">Log in</h2>
-        <p id="auth-subtitle" class="muted">Your relationships are private and always yours.</p>
-        <form id="auth-form">
-          <div id="name-field" class="field hidden">
-            <label for="auth-name">Your name</label>
-            <input id="auth-name" name="name" autocomplete="name" placeholder="Alex Morgan">
-          </div>
-          <div id="email-field" class="field">
-            <label for="auth-email">Email address</label>
-            <input id="auth-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
-          </div>
-          <div id="password-field" class="field">
-            <label for="auth-password">Password</label>
-            <input id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="At least 10 characters" required>
-          </div>
-          <div id="otp-step" class="field hidden">
-            <label for="auth-otp">Verification code</label>
-            <input id="auth-otp" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">
-            <p id="otp-hint" class="hint"></p>
-          </div>
-          <button class="button primary full" type="submit"><span id="auth-submit-label">Sign in</span><span aria-hidden="true">→</span></button>
-        </form>
-        <button id="auth-switch" class="text-button" type="button">New here? Create an account</button>
-        <p id="auth-error" class="form-error" role="alert"></p>
-      </div>
+      <div id="auth-card" class="auth-card"></div>
     </section>
   </main>
 
+  <!-- Main Authenticated App Shell -->
   <div id="app-shell" class="app-shell hidden">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-top">
+        <a class="brand brand-on-light" href="#home" data-view="home" aria-label="MyOneZ Home">
+          <svg class="logo-mark" width="36" height="36" viewBox="0 0 64 64" aria-hidden="true">
+            <defs>
+              <linearGradient id="sideTile" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#2563EB"></stop>
+                <stop offset="1" stop-color="#1E3A8A"></stop>
+              </linearGradient>
+            </defs>
+            <rect x="0" y="0" width="64" height="64" rx="18" fill="url(#sideTile)"></rect>
+            <path d="M19 21 H44 L20 43 H45" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"></path>
+            <circle cx="19" cy="21" r="6.5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="3"></circle>
+            <circle cx="45" cy="43" r="6.5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="3"></circle>
+          </svg>
+          <span class="brand-wordmark">MyOne<span class="brand-z-light">Z</span></span>
+        </a>
+
+        <button id="sidebar-compose" class="btn btn-primary btn-full sidebar-compose" type="button" data-action="quick-draft">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path>
+            <path d="M18.4 2.6a2.17 2.17 0 0 1 3 3L12 15l-4 1 1-4Z"></path>
+          </svg>
+          <span>Write message</span>
+        </button>
+
+        <nav class="sidebar-nav" aria-label="Workspace">
+          <button class="side-item active" type="button" data-view="home">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"></path>
+            </svg>
+            <span>Home</span>
+          </button>
+          <button class="side-item" type="button" data-view="contacts">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="9" cy="8" r="3.5"></circle>
+              <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"></path>
+              <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"></path>
+              <path d="M18 14.2c2.1.7 3.5 2.8 3.5 5.8"></path>
+            </svg>
+            <span>Contacts</span>
+          </button>
+          <button class="side-item" type="button" data-view="drafts" title="To review">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 5h16v11H9l-5 4z"></path>
+              <path d="M8 9h8M8 12h5"></path>
+            </svg>
+            <span>Drafts</span>
+            <span id="sidebar-drafts-badge" class="nav-badge hidden" aria-label="Drafts waiting">0</span>
+          </button>
+          <button class="side-item" type="button" data-view="schedule">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="16" rx="2"></rect>
+              <path d="M3 10h18M8 3v4M16 3v4"></path>
+            </svg>
+            <span>Schedule</span>
+          </button>
+          <button class="side-item" type="button" data-view="notifications">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
+            </svg>
+            <span>Notifications</span>
+            <span id="sidebar-notif-badge" class="nav-badge nav-badge-blue hidden" aria-label="Unread notifications">0</span>
+          </button>
+          <button class="side-item" type="button" data-view="settings">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path>
+              <circle cx="15" cy="7" r="2"></circle>
+              <circle cx="9" cy="17" r="2"></circle>
+            </svg>
+            <span>Settings</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="sidebar-profile" type="button" data-view="settings">
+          <span id="sidebar-avatar" class="avatar avatar-sm">U</span>
+          <span class="sidebar-profile-text">
+            <strong id="sidebar-user-name">User</strong>
+            <small id="sidebar-user-email"></small>
+          </span>
+        </button>
+        <button class="icon-btn" type="button" data-action="logout-confirm" aria-label="Log out" title="Log out">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
     <div class="workspace">
-      <header class="topbar">
-        <div>
-          <p id="today-label" class="date-line"></p>
-          <h2 id="page-title">Good morning</h2>
-        </div>
-        <div class="profile-chip">
-          <span id="user-avatar" class="avatar">U</span>
-          <span class="profile-copy"><strong id="user-name">User</strong><small id="user-email"></small></span>
-          <button id="logout-button" class="text-button" type="button">Sign out</button>
-        </div>
-      </header>
-
-      <main class="content">
-        <div id="due-sends"></div>
-        <section id="overview-view" class="view">
-          <article class="navy-card">
-            <div>
-              <h3 id="hero-drafts">No drafts waiting</h3>
-              <p id="hero-copy">Nothing overdue.</p>
-            </div>
-            <button class="hero-action" type="button" data-go="drafts">Review drafts</button>
-          </article>
-          <div id="stats-grid" class="stats-grid"></div>
-          <div class="section-row">
-            <h3>Up next</h3>
-            <button class="text-button" type="button" data-go="touchpoints">See schedule</button>
-          </div>
-          <div id="upcoming-list" class="list card"></div>
-        </section>
-
-        <section id="contacts-view" class="view hidden">
-          <div class="toolbar">
-            <button id="add-contact-button" class="button primary" type="button">Add contact</button>
-          </div>
-          <div class="search"><span>⌕</span><input id="contact-search" placeholder="Search by name, email, or number"></div>
-          <div class="draft-tabs" id="contact-filters">
-            <button class="draft-tab active" type="button" data-rel="all">All</button>
-            <button class="draft-tab" type="button" data-rel="friend">Friends</button>
-            <button class="draft-tab" type="button" data-rel="family">Family</button>
-            <button class="draft-tab" type="button" data-rel="colleague">Colleagues</button>
-            <button class="draft-tab" type="button" data-rel="mentor">Mentors</button>
-            <button class="draft-tab" type="button" data-rel="other">Other</button>
-          </div>
-          <div id="contacts-grid" class="contact-grid"></div>
-        </section>
-
-        <section id="drafts-view" class="view hidden">
-          <div class="toolbar">
-            <button id="draft-button" class="button primary" type="button">New message</button>
-          </div>
-          <div class="search"><span>⌕</span><input id="draft-search" placeholder="Search by name, email, or number"></div>
-          <div class="draft-tabs">
-            <button class="draft-tab active" type="button" data-draft-tab="review">To review</button>
-            <button class="draft-tab" type="button" data-draft-tab="scheduled">Scheduled</button>
-            <button class="draft-tab" type="button" data-draft-tab="sent">Sent</button>
-            <button class="draft-tab" type="button" data-draft-tab="failed">Failed</button>
-          </div>
-          <div id="drafts-list"></div>
-        </section>
-
-        <section id="touchpoints-view" class="view hidden">
-          <div id="touchpoints-list" class="timeline-list card"></div>
-        </section>
-
-        <section id="email-view" class="view hidden">
-          <div class="panel photo-panel">
-            <span id="settings-avatar" class="avatar large">U</span>
-            <div>
-              <strong>Your photo</strong>
-              <p class="hint">Shown on your profile in this app and on the phone.</p>
-              <label class="button secondary photo-picker">Change photo
-                <input id="user-photo" type="file" accept="image/jpeg,image/png,image/webp">
-              </label>
-            </div>
-          </div>
-          <form id="email-form" class="panel form-grid">
-            <div class="field span-two"><label for="mail-from">Sending address</label><input id="mail-from" name="from_email" type="email" placeholder="you@gmail.com" required></div>
-            <div class="field"><label for="mail-host">Mail server</label><input id="mail-host" name="host" placeholder="smtp.gmail.com" required></div>
-            <div class="field"><label for="mail-port">Port</label><input id="mail-port" name="port" type="number" min="1" max="65535" value="587" required></div>
-            <div class="field"><label for="mail-username">Username</label><input id="mail-username" name="username" autocomplete="off" placeholder="you@gmail.com"></div>
-            <div class="field"><label for="mail-security">Security</label><select id="mail-security" name="security"><option value="tls">TLS</option><option value="ssl">SSL</option><option value="none">None</option></select></div>
-            <div class="field span-two"><label for="mail-password">Password</label><input id="mail-password" name="password" type="password" autocomplete="new-password" placeholder="App password"><p class="hint">For Gmail, use smtp.gmail.com, port 587, TLS, and an app password. This is only for Send test. A message to someone opens in your mail app, with the recipient and text filled in. Leave the password blank to keep the one already saved.</p></div>
-            <div class="button-row span-two">
-              <button id="email-test" class="button secondary" type="button">Send test</button>
-              <button class="button primary" type="submit">Save email</button>
-            </div>
-          </form>
-        </section>
-      </main>
-      <nav class="tabbar" aria-label="Main">
-        <button class="nav-item active" type="button" data-view="overview"><span>⌂</span>Home</button>
-        <button class="nav-item" type="button" data-view="contacts"><span>☺</span>Contacts</button>
-        <button class="nav-item" type="button" data-view="drafts"><span>✎</span>Drafts</button>
-        <button class="nav-item" type="button" data-view="touchpoints"><span>◷</span>Schedule</button>
-        <button class="nav-item" type="button" data-view="email"><span>⚙</span>Settings</button>
-      </nav>
-      <button class="fab" type="button" data-open-draft aria-label="New message">＋</button>
+      <main id="view-root" class="view-root" tabindex="-1"></main>
     </div>
+
+    <!-- Mobile Bottom Tab Bar (exact match to BottomTabBar.tsx) -->
+    <nav class="tabbar" aria-label="Main">
+      <button class="tab-item active" type="button" data-view="home">
+        <span class="tab-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"></path>
+          </svg>
+        </span>
+        <span>Home</span>
+      </button>
+      <button class="tab-item" type="button" data-view="contacts">
+        <span class="tab-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="9" cy="8" r="3.5"></circle>
+            <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"></path>
+            <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"></path>
+            <path d="M18 14.2c2.1.7 3.5 2.8 3.5 5.8"></path>
+          </svg>
+        </span>
+        <span>Contacts</span>
+      </button>
+      <button class="tab-item" type="button" data-view="drafts" title="To review">
+        <span class="tab-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 5h16v11H9l-5 4z"></path>
+            <path d="M8 9h8M8 12h5"></path>
+          </svg>
+          <span id="tab-drafts-badge" class="tab-badge hidden" aria-label="Drafts waiting">0</span>
+        </span>
+        <span>Drafts</span>
+      </button>
+      <button class="tab-item" type="button" data-view="schedule">
+        <span class="tab-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="16" rx="2"></rect>
+            <path d="M3 10h18M8 3v4M16 3v4"></path>
+          </svg>
+        </span>
+        <span>Schedule</span>
+      </button>
+      <button class="tab-item" type="button" data-view="settings">
+        <span class="tab-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path>
+            <circle cx="15" cy="7" r="2"></circle>
+            <circle cx="9" cy="17" r="2"></circle>
+          </svg>
+        </span>
+        <span>Settings</span>
+      </button>
+    </nav>
+
+    <!-- Floating Compose Button (visible on Home) -->
+    <button id="home-fab" class="fab hidden" type="button" data-action="quick-draft" aria-label="Write a message" title="Write a message">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M13 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path>
+        <path d="M18.4 2.6a2.17 2.17 0 0 1 3 3L12 15l-4 1 1-4Z"></path>
+      </svg>
+    </button>
   </div>
 
-  <div id="modal-backdrop" class="modal-backdrop hidden">
-    <section id="contact-modal" class="modal hidden" role="dialog" aria-modal="true">
-      <button class="modal-close" data-close>×</button>
-      <span class="eyebrow accent" id="contact-kicker">Grow your circle</span>
-      <h2 id="contact-title">Add someone important</h2>
-      <form id="contact-form" class="form-grid">
-        <div class="field span-two photo-field">
-          <span id="contact-photo-preview" class="avatar large">+</span>
-          <label>Photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
-        </div>
-        <div class="field span-two"><label>Name</label><input name="name" required placeholder="Full name"></div>
-        <div class="field"><label>Relationship</label><select name="relationship"><option value="friend">Friend</option><option value="family">Family</option><option value="colleague">Colleague</option><option value="mentor">Mentor</option><option value="other">Other</option></select></div>
-        <div class="field"><label>Preferred channel</label><select name="preferred_channel"><option value="">Not set</option><option value="whatsapp">WhatsApp</option><option value="email">Gmail</option><option value="telegram">Telegram</option><option value="messenger">Messenger</option></select></div>
-        <div class="field"><label>Email</label><input name="email" type="email" placeholder="name@example.com"></div>
-        <div class="field"><label>Phone</label><input name="phone" placeholder="+14155552671"></div>
-        <div class="field"><label>WhatsApp</label><input name="whatsapp" placeholder="+14155552671"></div>
-        <div class="field"><label>Telegram phone</label><input name="telegram" placeholder="+8801711123456"></div>
-        <div class="field span-two"><label>Messenger username</label><input name="messenger" placeholder="rafiq.ahmed.10"></div>
-        <details class="tutorial span-two">
-          <summary>How to find a Messenger username</summary>
-          <ol class="tutorial-steps">
-            <li>
-              <div class="phone-shot"><div class="shot-bar"></div><p class="shot-name">Rafiq Ahmed</p><p class="shot-line">Hey, are you free?</p></div>
-              <span>Open Messenger and the chat with that person.</span>
-            </li>
-            <li>
-              <div class="phone-shot"><div class="shot-bar"></div><p class="shot-name shot-tap">Rafiq Ahmed</p><p class="shot-line">Tap the name at the top.</p></div>
-              <span>Tap their name at the top of the chat to open the profile.</span>
-            </li>
-            <li>
-              <div class="phone-shot"><div class="shot-bar"></div><p class="shot-name">Rafiq Ahmed</p><p class="shot-user">rafiq.ahmed.10</p></div>
-              <span>The username sits under the name. It looks like rafiq.ahmed.10.</span>
-            </li>
-            <li>
-              <div class="phone-shot"><div class="shot-bar"></div><p class="shot-line">m.me/rafiq.ahmed.10</p></div>
-              <span>From a profile link, use the last part of m.me/ or facebook.com/.</span>
-            </li>
-          </ol>
-        </details>
-        <div class="field span-two"><label>Birthday</label><input name="birthday" type="date"></div>
-        <button id="contact-submit" class="button primary span-two" type="submit">Save person</button>
-      </form>
-    </section>
-
-    <section id="schedule-modal" class="modal hidden" role="dialog" aria-modal="true">
-      <button class="modal-close" data-close>×</button>
-      <span class="eyebrow accent">Stay in touch</span>
-      <h2 id="schedule-title">Edit schedule</h2>
-      <form id="schedule-form" class="form-grid">
-        <div class="field span-two">
-          <label for="schedule-due">Next check-in</label>
-          <input id="schedule-due" name="due_at" type="datetime-local" required>
-          <p class="hint">Pick any future date and time.</p>
-        </div>
-        <button class="button primary span-two" type="submit">Save time</button>
-      </form>
-    </section>
-
-    <section id="rhythm-modal" class="modal hidden" role="dialog" aria-modal="true">
-      <button class="modal-close" data-close>×</button>
-      <span class="eyebrow accent">Stay in touch</span>
-      <h2 id="rhythm-title">Outreach rhythm</h2>
-      <form id="rhythm-form" class="form-grid">
-        <div class="field span-two">
-          <label for="rhythm-days">Every</label>
-          <input id="rhythm-days" name="days" type="number" min="1" max="3650" required>
-          <p class="hint">Days between check-ins.</p>
-        </div>
-        <button class="button primary span-two" type="submit">Save rhythm</button>
-      </form>
-    </section>
-
-    <section id="send-modal" class="modal hidden" role="dialog" aria-modal="true">
-      <button class="modal-close" data-close>×</button>
-      <span id="send-kicker" class="eyebrow accent">Ready to send</span>
-      <h2 id="send-title">Message</h2>
-      <p id="send-hint" class="hint"></p>
-      <div class="copy-block">
-        <div class="copy-label"><span>To</span><button id="copy-recipient" class="text-button" type="button">Copy</button></div>
-        <p id="send-recipient"></p>
-      </div>
-      <div id="send-subject-block" class="copy-block hidden">
-        <div class="copy-label"><span>Subject</span><button id="copy-subject" class="text-button" type="button">Copy</button></div>
-        <p id="send-subject"></p>
-      </div>
-      <div class="copy-block">
-        <div class="copy-label"><span>Message</span><button id="copy-message" class="text-button" type="button">Copy</button></div>
-        <pre id="send-body"></pre>
-      </div>
-      <a id="send-link" class="button primary full" href="#" rel="noopener">Open</a>
-    </section>
-
-    <section id="detail-modal" class="modal detail-modal hidden" role="dialog" aria-modal="true">
-      <button class="modal-close" data-close>×</button>
-      <div id="contact-detail"></div>
-    </section>
-
-    <section id="draft-modal" class="modal hidden" role="dialog" aria-modal="true">
-      <button class="modal-close" data-close>×</button>
-      <h2 id="draft-title">Message</h2>
-      <p id="draft-subtitle" class="hint">What's it about? We'll write a draft from what you know.</p>
-      <form id="draft-form" class="form-grid">
-        <div class="field span-two">
-          <label for="draft-contact-search">Person</label>
-          <div class="person-picker">
-            <input id="draft-contact-search" type="search" placeholder="Search by name, email, or number" autocomplete="off">
-            <input id="draft-contact" name="contact" type="hidden">
-            <div id="draft-contact-list" class="person-results hidden"></div>
-          </div>
-        </div>
-        <div id="draft-memories" class="span-two"></div>
-        <button id="generate-message" class="button primary span-two" type="button" disabled>Generate message</button>
-        <div class="topic-list span-two">
-          <button class="topic-row" type="button" data-draft-reason="check_in"><span><strong>Check in</strong><small>A light hello, built from what you know</small></span><span aria-hidden="true">›</span></button>
-          <button class="topic-row" type="button" data-draft-reason="reconnect"><span><strong>Reconnect</strong><small>It has been a while, pick things up again</small></span><span aria-hidden="true">›</span></button>
-          <button class="topic-row" type="button" data-draft-reason="birthday"><span><strong>Birthday</strong><small>Wish them a happy birthday</small></span><span aria-hidden="true">›</span></button>
-          <button class="topic-row" type="button" data-draft-reason="congratulations"><span><strong>Congratulations</strong><small>Celebrate good news</small></span><span aria-hidden="true">›</span></button>
-          <button class="topic-row" type="button" data-draft-reason="gratitude"><span><strong>Gratitude</strong><small>Say thanks for something they did</small></span><span aria-hidden="true">›</span></button>
-          <div class="topic-row topic-static"><span><strong>Something else</strong><small>Tell us in a few words</small></span></div>
-          <div class="other-row">
-            <input id="draft-other" type="text" maxlength="140" placeholder="e.g. lunch">
-            <button id="draft-other-go" class="button primary" type="button" aria-label="Write a draft">→</button>
-          </div>
-        </div>
-        <select class="hidden" name="purpose"><option value="check_in">Check in</option><option value="reconnect">Reconnect</option><option value="birthday">Birthday</option><option value="congratulations">Congratulations</option><option value="gratitude">Gratitude</option><option value="custom">Custom</option></select>
-        <select class="hidden" name="tone"><option value="warm" selected>Warm</option><option value="friendly">Friendly</option><option value="casual">Casual</option><option value="professional">Professional</option></select>
-        <select class="hidden" name="length"><option value="medium" selected>Medium</option><option value="short">Short</option><option value="long">Long</option></select>
-        <input class="hidden" name="custom_instruction">
-        <div id="draft-send-options" class="span-two hidden">
-          <div class="field"><label for="message-channel">Send through</label><select id="message-channel" name="channel"><option value="whatsapp">WhatsApp</option><option value="email">Gmail</option><option value="telegram">Telegram</option><option value="messenger">Messenger</option></select><p id="channel-hint" class="hint"></p></div>
-          <div class="field">
-            <label for="send-in">Schedule</label>
-            <div class="schedule-inputs">
-              <input id="send-in" name="send_in" type="number" min="1" max="36500" value="1" required>
-              <select id="send-unit" name="send_unit">
-                <option value="minutes">Minutes</option>
-                <option value="hours">Hours</option>
-                <option value="days" selected>Days</option>
-              </select>
-            </div>
-          </div>
-        </div>
-        <button id="draft-submit" class="hidden" type="submit">Generate draft</button>
-      </form>
-      <div id="draft-result" class="draft-result hidden">
-        <label for="draft-body">Your draft</label>
-        <textarea id="draft-body" rows="7"></textarea>
-        <div class="button-row">
-          <button id="delete-open-draft" class="button danger" type="button">Delete</button>
-          <button id="save-draft" class="button secondary" type="button">Save changes</button>
-          <button id="approve-draft" class="button primary" type="button">Approve and schedule</button>
-        </div>
-        <p id="draft-schedule" class="schedule-note hidden"></p>
-      </div>
-    </section>
+  <!-- Shared Modal / Bottom Sheet Host -->
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-modal-close></div>
+    <div id="modal-panel" class="modal-panel"></div>
   </div>
 </body>
 </html>
